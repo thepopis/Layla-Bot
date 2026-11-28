@@ -7,6 +7,11 @@ import java.util.List;
 
 public final class NodeUtils {
 
+    private static final int MAX_PROFUNDIDAD = 20;
+    private static final int MAX_TEXTO = 500;
+    private static final int MAX_DESC = 200;
+    private static final int MAX_VOLCADO = 20000;
+
     private NodeUtils() {}
 
     public static boolean esId(AccessibilityNodeInfo n, String corto) {
@@ -47,7 +52,8 @@ public final class NodeUtils {
     }
 
     public static void volcar(AccessibilityNodeInfo n, int nivel, StringBuilder sb) {
-        if (n == null || sb.length() > 20000) return;
+        if (n == null || sb.length() > MAX_VOLCADO || nivel > MAX_PROFUNDIDAD) return;
+
         CharSequence texto = n.getText();
         CharSequence desc = n.getContentDescription();
         String id = n.getViewIdResourceName();
@@ -60,8 +66,8 @@ public final class NodeUtils {
                 int s = id.indexOf('/');
                 sb.append(" id=").append(s >= 0 ? id.substring(s + 1) : id);
             }
-            if (texto != null) sb.append(" texto=\"").append(texto).append("\"");
-            if (desc != null) sb.append(" desc=\"").append(desc).append("\"");
+            if (texto != null) sb.append(" texto=\"").append(truncar(texto, MAX_TEXTO)).append("\"");
+            if (desc != null) sb.append(" desc=\"").append(truncar(desc, MAX_DESC)).append("\"");
             if (n.isClickable()) sb.append(" [clic]");
             if (n.isEditable()) sb.append(" [editable]");
             sb.append("\n");
@@ -76,6 +82,11 @@ public final class NodeUtils {
                 recycle(child);
             }
         }
+    }
+
+    private static String truncar(CharSequence cs, int max) {
+        String s = cs.toString();
+        return s.length() <= max ? s : s.substring(0, max) + "…";
     }
 
     public static void recycle(AccessibilityNodeInfo node) {
