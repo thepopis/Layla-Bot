@@ -3,9 +3,13 @@ package com.layla.bot.service;
 import android.content.Context;
 import android.util.Log;
 
+import com.layla.bot.BuildConfig;
+
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -16,6 +20,9 @@ public class DatasetRecorder {
 
     private static final String TAG = "DatasetRecorder";
     private static final String NOMBRE_ARCHIVO = "dataset_layla.jsonl";
+
+    private static final ThreadLocal<SimpleDateFormat> FMT = ThreadLocal.withInitial(
+            () -> new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()));
 
     private final File archivo;
 
@@ -30,15 +37,16 @@ public class DatasetRecorder {
 
         try (FileWriter fw = new FileWriter(archivo, true)) {
             JSONObject obj = new JSONObject();
-            obj.put("timestamp", new SimpleDateFormat(
-                    "yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(new Date()));
+            obj.put("timestamp", FMT.get().format(new Date()));
             obj.put("usuario", nombreUsuario != null ? nombreUsuario : "");
             obj.put("proveedor", proveedor != null ? proveedor : "");
             obj.put("entrante", mensajeEntrante.trim());
             obj.put("respuesta", respuestaEnviada.trim());
             fw.write(obj.toString());
             fw.write("\n");
-            Log.d(TAG, "Par guardado. Total líneas: " + contarLineas());
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Par guardado");
+            }
         } catch (Exception e) {
             Log.e(TAG, "Error guardando par", e);
         }
@@ -46,8 +54,7 @@ public class DatasetRecorder {
 
     public int contarLineas() {
         if (!archivo.exists()) return 0;
-        try (java.io.BufferedReader br = new java.io.BufferedReader(
-                new java.io.FileReader(archivo))) {
+        try (BufferedReader br = new BufferedReader(new FileReader(archivo))) {
             int n = 0;
             while (br.readLine() != null) n++;
             return n;
