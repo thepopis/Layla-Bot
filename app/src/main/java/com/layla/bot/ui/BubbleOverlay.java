@@ -109,4 +109,88 @@ public class BubbleOverlay {
             texto = "···";
         } else {
             color = 0xFF1E8E5A;
-            texto
+            texto = "ON";
+        }
+        GradientDrawable fondo = new GradientDrawable();
+        fondo.setShape(GradientDrawable.OVAL);
+        fondo.setColor(color);
+        fondo.setStroke(dp(2), 0xFFFFFFFF);
+        burbuja.setBackground(fondo);
+        burbuja.setText(texto);
+        burbuja.setAlpha(0.9f);
+    }
+
+    private void configurarTouch() {
+        burbuja.setOnTouchListener(new View.OnTouchListener() {
+            private int inicioX, inicioY;
+            private float toqueX, toqueY;
+            private boolean arrastrando;
+            private long inicioToque;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        inicioX = params.x;
+                        inicioY = params.y;
+                        toqueX = e.getRawX();
+                        toqueY = e.getRawY();
+                        arrastrando = false;
+                        inicioToque = SystemClock.uptimeMillis();
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - toqueX;
+                        float dy = e.getRawY() - toqueY;
+                        if (!arrastrando && (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8))) {
+                            arrastrando = true;
+                        }
+                        if (arrastrando) {
+                            params.x = inicioX + (int) dx;
+                            params.y = inicioY + (int) dy;
+                            windowManager.updateViewLayout(v, params);
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                        if (arrastrando) {
+                            prefs.edit()
+                                    .putInt(SecurePrefs.K_BUBBLE_X, params.x)
+                                    .putInt(SecurePrefs.K_BUBBLE_Y, params.y)
+                                    .apply();
+                        } else if (SystemClock.uptimeMillis() - inicioToque >= PULSACION_LARGA_MS) {
+                            abrirPanel();
+                        } else {
+                            alternar();
+                        }
+                        return true;
+
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private void alternar() {
+        boolean nuevo = !prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
+        prefs.edit().putBoolean(SecurePrefs.K_AUTO_ACTIVO, nuevo).apply();
+        Toast.makeText(context, nuevo ? "Bot ACTIVADO" : "Bot en pausa",
+                Toast.LENGTH_SHORT).show();
+        if (listener != null) listener.onToggle(nuevo);
+    }
+
+    private void abrirPanel() {
+        try {
+            Intent i = new Intent(context, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            context.startActivity(i);
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo abrir el panel", e);
+        }
+    }
+
+    private int dp(int valor) {
+        return Math.round(valor * context.getResources().getDisplayMetrics().density);
+    }
+}
