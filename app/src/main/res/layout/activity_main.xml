@@ -90,6 +90,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:contentDescription="Actualizar el informe del bot"
                     android:text="Actualizar"
                     android:textSize="11sp"/>
 
@@ -98,6 +99,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
+                    android:contentDescription="Copiar el informe al portapapeles"
                     android:text="Copiar"
                     android:textSize="11sp"/>
             </LinearLayout>
@@ -118,6 +120,7 @@
                 android:id="@+id/btn_ajustes"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:contentDescription="Abrir los ajustes de accesibilidad del sistema"
                 android:text="Ajustes de accesibilidad"/>
 
             <!-- Aviso (solo si el servicio está apagado) -->
@@ -127,6 +130,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:background="#FFF4D6"
+                android:contentDescription="Aviso: el servicio de accesibilidad no está activo. Toca para activarlo"
                 android:padding="12dp"
                 android:text="⚠  El servicio de accesibilidad no está activo. Toca aquí para activarlo en Ajustes."
                 android:textColor="#7A5B00"
@@ -190,4 +194,151 @@
             <!-- Conversación -->
             <LinearLayout
                 android:layout_width="match_parent"
-                and
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#FFFFFF"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="CONVERSACIÓN VISIBLE"
+                    android:textColor="#6B7785"
+                    android:textSize="11sp"
+                    android:textStyle="bold"/>
+
+                <LinearLayout
+                    android:id="@+id/ll_chat"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:importantForAccessibility="no"
+                    android:orientation="vertical"/>
+            </LinearLayout>
+
+            <!-- Claves de IA -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#FFFFFF"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.08"
+                    android:text="CLAVES DE IA"
+                    android:textColor="#6B7785"
+                    android:textSize="11sp"
+                    android:textStyle="bold"/>
+
+                <TextView
+                    android:id="@+id/tv_ia_estado"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="#1F2933"
+                    android:textSize="13sp"/>
+
+                <EditText
+                    android:id="@+id/et_cf_account"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:autofillHints="username"
+                    android:hint="Cloudflare Account ID"
+                    android:inputType="text"
+                    android:importantForAutofill="yes"
+                    android:maxLines="1"
+                    android:textSize="14sp"/>
+
+                <EditText
+                    android:id="@+id/et_cf_token"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:autofillHints="password"
+                    android:hint="Cloudflare API Token"
+                    android:inputType="textPassword"
+                    android:importantForAutofill="yes"
+                    android:maxLines="1"
+                    android:textSize="14sp"/>
+
+                <EditText
+                    android:id="@+id/et_api_key"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:autofillHints="password"
+                    android:hint="Gemini API Key (opcional)"
+                    android:inputType="textPassword"
+                    android:importantForAutofill="yes"
+                    android:maxLines="1"
+                    android:textSize="14sp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_guardar_key"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:contentDescription="Guardar las claves de IA en el almacenamiento cifrado"
+                        android:text="Guardar claves"/>
+
+                    <Button
+                        android:id="@+id/btn_probar_ia"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:contentDescription="Probar la conexión con el proveedor de IA"
+                        android:text="Probar IA"/>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_resultado_ia"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="#1F2933"
+                    android:textSize="13sp"/>
+            </LinearLayout>
+
+            <!-- Detalles técnicos (toggle) -->
+            <TextView
+                android:id="@+id/tv_detalles"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="#FFFFFF"
+                android:contentDescription="Mostrar u ocultar los detalles técnicos del bot"
+                android:gravity="center"
+                android:padding="12dp"
+                android:text="DETALLES TÉCNICOS  ▾"
+                android:textColor="#3A4452"
+                android:textSize="12sp"
+                android:textStyle="bold"/>
+
+            <TextView
+                android:id="@+id/salida"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#FFFFFF"
+                android:fontFamily="monospace"
+                android:padding="12dp"
+                android:textColor="#1F2933"
+                android:textSize="11sp"
+                android:visibility="gone"/>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>
