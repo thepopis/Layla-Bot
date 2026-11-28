@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 
 import com.layla.bot.data.IaRepository;
+import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.service.BotState;
 
@@ -61,7 +62,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         state = new BotState(this);
-        prefs = getSharedPreferences("layla_prefs", Context.MODE_PRIVATE);
+        prefs = SecurePrefs.get(this);
 
         salida = findViewById(R.id.salida);
         aviso = findViewById(R.id.aviso);
@@ -117,9 +118,9 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             SharedPreferences.Editor ed = prefs.edit();
-            if (!cuenta.isEmpty()) ed.putString("cf_account", cuenta);
-            if (!token.isEmpty()) ed.putString("cf_token", token);
-            if (!gemini.isEmpty()) ed.putString("gemini_key", gemini);
+            if (!cuenta.isEmpty()) ed.putString(SecurePrefs.K_CF_ACCOUNT, cuenta);
+            if (!token.isEmpty()) ed.putString(SecurePrefs.K_CF_TOKEN, token);
+            if (!gemini.isEmpty()) ed.putString(SecurePrefs.K_GEMINI_KEY, gemini);
             ed.apply();
             etCfAccount.setText("");
             etCfToken.setText("");
@@ -129,9 +130,9 @@ public class MainActivity extends AppCompatActivity {
         });
 
         probarIa.setOnClickListener(v -> {
-            String cuenta = prefs.getString("cf_account", "");
-            String token = prefs.getString("cf_token", "");
-            String gemini = prefs.getString("gemini_key", "");
+            String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
+            String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
+            String gemini = prefs.getString(SecurePrefs.K_GEMINI_KEY, "");
             if (cuenta.isEmpty() && token.isEmpty() && gemini.isEmpty()) {
                 Toast.makeText(this, "Guarda primero las claves", Toast.LENGTH_SHORT).show();
                 return;
@@ -161,7 +162,9 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         handler.post(refrescar);
         actualizarEstadoIa();
-        if (swAuto != null) swAuto.setChecked(prefs.getBoolean("auto_activo", false));
+        if (swAuto != null) {
+            swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
+        }
     }
 
     @Override
@@ -176,10 +179,10 @@ public class MainActivity extends AppCompatActivity {
         swAuto.setTextColor(0xFF1F2933);
         swAuto.setTextSize(15);
         swAuto.setPadding(dp(4), dp(14), dp(4), dp(4));
-        swAuto.setChecked(prefs.getBoolean("auto_activo", false));
+        swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
         swAuto.setOnCheckedChangeListener((boton, activo) -> {
-            if (activo == prefs.getBoolean("auto_activo", false)) return;
-            prefs.edit().putBoolean("auto_activo", activo).apply();
+            if (activo == prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
+            prefs.edit().putBoolean(SecurePrefs.K_AUTO_ACTIVO, activo).apply();
             Toast.makeText(this,
                     activo ? "Respuesta automática ACTIVADA" : "Respuesta automática apagada",
                     Toast.LENGTH_SHORT).show();
@@ -189,9 +192,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void actualizarEstadoIa() {
-        boolean cf = !prefs.getString("cf_account", "").isEmpty()
-                && !prefs.getString("cf_token", "").isEmpty();
-        boolean gem = !prefs.getString("gemini_key", "").isEmpty();
+        boolean cf = !prefs.getString(SecurePrefs.K_CF_ACCOUNT, "").isEmpty()
+                && !prefs.getString(SecurePrefs.K_CF_TOKEN, "").isEmpty();
+        boolean gem = !prefs.getString(SecurePrefs.K_GEMINI_KEY, "").isEmpty();
         tvIaEstado.setText("Cloudflare: " + (cf ? "guardado ✓" : "falta")
                 + "   ·   Gemini: " + (gem ? "guardado ✓" : "no (opcional)"));
     }
