@@ -16,6 +16,7 @@ import com.layla.bot.accessibility.ChatWriter;
 import com.layla.bot.accessibility.Config;
 import com.layla.bot.accessibility.NodeUtils;
 import com.layla.bot.data.IaRepository;
+import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.ChatParser;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.service.AutoResponderUseCase;
@@ -56,8 +57,8 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
     private final SharedPreferences.OnSharedPreferenceChangeListener alCambiarPrefs =
             (sp, clave) -> {
-                if ("auto_activo".equals(clave)) {
-                    if (sp.getBoolean("auto_activo", false) && autoResponderUseCase != null) {
+                if (SecurePrefs.K_AUTO_ACTIVO.equals(clave)) {
+                    if (sp.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false) && autoResponderUseCase != null) {
                         autoResponderUseCase.reset();
                     }
                     actualizarBurbuja();
@@ -71,7 +72,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         try {
             instance = this;
-            prefs = getSharedPreferences("layla_prefs", Context.MODE_PRIVATE);
+            prefs = SecurePrefs.get(this);
             prefs.registerOnSharedPreferenceChangeListener(alCambiarPrefs);
 
             state = new BotState(this);
@@ -89,7 +90,6 @@ public class LaylaAccessibilityService extends AccessibilityService {
                     chatReader, chatWriter, chatParser, responderUseCase,
                     datasetRecorder, iaRepository);
 
-            // Inicializar la burbuja con el listener de error
             bubbleOverlay = new BubbleOverlay(this, prefs,
                 activo -> {
                     if (activo && autoResponderUseCase != null) autoResponderUseCase.reset();
@@ -106,7 +106,6 @@ public class LaylaAccessibilityService extends AccessibilityService {
             state.marcarServicioActivo(true);
             state.setDiagnostico("esperando eventos de Layla");
 
-            // Intentar crear la burbuja un poco después
             handler.postDelayed(() -> {
                 if (bubbleOverlay != null) bubbleOverlay.crear();
             }, 500);
@@ -197,13 +196,13 @@ public class LaylaAccessibilityService extends AccessibilityService {
     }
 
     private void intentarResponder(AccessibilityNodeInfo root, String conversacion) {
-        if (!prefs.getBoolean("auto_activo", false)) return;
+        if (!prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
         if (autoResponderUseCase == null) return;
 
         String nombre = leerNombre(root);
-        String cuenta = prefs.getString("cf_account", "");
-        String token = prefs.getString("cf_token", "");
-        String gemini = prefs.getString("gemini_key", "");
+        String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
+        String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
+        String gemini = prefs.getString(SecurePrefs.K_GEMINI_KEY, "");
 
         autoResponderUseCase.procesar(conversacion, nombre, cuenta, token, gemini,
                 mensaje -> {
@@ -236,7 +235,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
     private void actualizarBurbuja() {
         if (bubbleOverlay == null) return;
-        boolean activo = prefs.getBoolean("auto_activo", false);
+        boolean activo = prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
         boolean esperando = autoResponderUseCase != null
                 && autoResponderUseCase.isEsperandoRespuesta();
         bubbleOverlay.actualizar(activo, esperando);
