@@ -47,7 +47,7 @@ public class ResponderUseCase {
                 String mensaje = promptBuilder.construir(nombreUsuario, conversacion, ultimoMensaje);
                 respuesta = ia.generar(cfAccount, cfToken, geminiKey, systemPrompt, mensaje);
             } catch (Exception e) {
-                final String error = "Error IA: " + e.getMessage();
+                final String error = "Error IA: " + safeMessage(e);
                 mainHandler.post(() -> cb.onResultado(error));
                 return;
             }
@@ -55,7 +55,6 @@ public class ResponderUseCase {
         });
     }
 
-    /** Genera un mensaje de apertura cuando el chat está vacío o el último es mío. */
     public void abrirConversacion(String cfAccount, String cfToken, String geminiKey,
                                    String nombreUsuario, String conversacion,
                                    Permiso permiso, Callback cb) {
@@ -66,7 +65,7 @@ public class ResponderUseCase {
                 String mensaje = promptBuilder.construirApertura(nombreUsuario, conversacion);
                 respuesta = ia.generar(cfAccount, cfToken, geminiKey, systemPrompt, mensaje);
             } catch (Exception e) {
-                final String error = "Error IA (apertura): " + e.getMessage();
+                final String error = "Error IA (apertura): " + safeMessage(e);
                 mainHandler.post(() -> cb.onResultado(error));
                 return;
             }
@@ -90,6 +89,14 @@ public class ResponderUseCase {
             chatWriter.escribirYEnviar(texto,
                     resultado -> cb.onResultado("Respondió " + proveedor + ": " + resultado));
         });
+    }
+
+    private static String safeMessage(Exception e) {
+        String msg = e.getMessage();
+        if (msg == null) return e.getClass().getSimpleName();
+        msg = msg.replaceAll("\\s+", " ").trim();
+        if (msg.length() > 120) msg = msg.substring(0, 120) + "…";
+        return msg;
     }
 
     private String limpiar(String respuesta) {
