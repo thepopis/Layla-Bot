@@ -2,6 +2,8 @@ package com.layla.bot.data;
 
 import android.util.Log;
 
+import com.layla.bot.BuildConfig;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -21,14 +23,12 @@ public class CloudflareRepository {
     private static final String TAG = "CloudflareRepo";
     private static final String BASE =
             "https://api.cloudflare.com/client/v4/accounts/";
-    // Se prueban en este orden. El 70B responde mejor en español; el 8B gasta menos cupo.
     private static final String[] MODELOS = {
             "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
             "@cf/meta/llama-3.1-8b-instruct"
     };
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
-    /** Instrucción fija para que el modelo devuelva solo el texto a enviar. */
     private static final String INSTRUCCION =
             "Responde únicamente con el texto del mensaje que se enviará al chat: "
             + "una o dos frases cortas, sin comillas, sin markdown, sin bloques de código, "
@@ -44,7 +44,6 @@ public class CloudflareRepository {
             .callTimeout(90, TimeUnit.SECONDS)
             .build();
 
-    /** Error HTTP con su código, para decidir si se prueba otro modelo. */
     private static class ErrorHttp extends IOException {
         final int codigo;
 
@@ -53,14 +52,12 @@ public class CloudflareRepository {
             this.codigo = codigo;
         }
 
-        /** Saturado, error temporal, cupo agotado o modelo inexistente: probar otro. */
         boolean probarOtro() {
             return codigo == 503 || codigo == 500 || codigo == 502
                     || codigo == 429 || codigo == 404;
         }
     }
 
-    /** Llamar desde un hilo secundario (usa pausas entre rondas). */
     public String generarRespuesta(String accountId, String token, String prompt)
             throws IOException {
         IOException ultimoError = null;
@@ -71,12 +68,16 @@ public class CloudflareRepository {
                     return llamar(modelo, accountId, token, prompt);
                 } catch (ErrorHttp e) {
                     ultimoError = e;
-                    Log.w(TAG, modelo + " falló con HTTP " + e.codigo);
-                    if (!e.probarOtro()) throw e; // token malo, sin permiso, etc.
+                    if (BuildConfig.DEBUG) {
+                        Log.w(TAG, modelo + " falló con HTTP " + e.codigo);
+                    }
+                    if (!e.probarOtro()) throw e;
                 } catch (InterruptedIOException e) {
                     ultimoError = new IOException(
                             "Sin respuesta de Cloudflare a tiempo (conexión lenta)", e);
-                    Log.w(TAG, modelo + " falló por timeout");
+                    if (BuildConfig.DEBUG) {
+                        Log.w(TAG, modelo + " falló por timeout");
+                    }
                 }
             }
             if (ronda < RONDAS) {
@@ -88,8 +89,7 @@ public class CloudflareRepository {
                 }
             }
         }
-        throw new IOException("Cloudflare no respondió con ningún modelo: "
-                + (ultimoError != null ? ultimoError.getMessage() : ""), ultimoError);
+        throw new IOException("Cloudflare no respondió con ningún modelo", ultimoError);
     }
 
     private String llamar(String modelo, String accountId, String token, String prompt)
@@ -117,18 +117,19 @@ public class CloudflareRepository {
         try (Response response = client.newCall(request).execute()) {
             String raw = response.body() != null ? response.body().string() : "";
             if (!response.isSuccessful()) {
-                Log.e(TAG, modelo + " HTTP " + response.code() + ": " + raw);
+                if (BuildConfig.DEBUG) {
+                    Log.e(TAG, modelo + " HTTP " + response.code() + ": " + raw);
+                }
                 throw new ErrorHttp(response.code(),
-                        modelo + " -> HTTP " + response.code() + " " + raw);
+                        modelo + " -> HTTP " + response.code());
             }
             try {
                 JSONObject result = new JSONObject(raw).optJSONObject("result");
                 if (result == null) {
-                    throw new IOException("Respuesta inesperada: " + raw);
+                    throw new IOException("Respuesta inesperada de Cloudflare");
                 }
                 String texto = result.isNull("response") ? "" : result.optString("response", "");
                 if (texto.trim().isEmpty()) {
-                    // Formato alternativo (estilo OpenAI) que usan algunos modelos
                     JSONArray choices = result.optJSONArray("choices");
                     if (choices != null && choices.length() > 0) {
                         texto = choices.getJSONObject(0)
@@ -137,11 +138,11 @@ public class CloudflareRepository {
                     }
                 }
                 if (texto.trim().isEmpty()) {
-                    throw new IOException("Respuesta vacía: " + raw);
+                    throw new IOException("Respuesta vacía de Cloudflare");
                 }
                 return texto;
             } catch (JSONException e) {
-                throw new IOException("Respuesta inesperada: " + raw, e);
+                throw new IOException("Respuesta inesperada de Cloudflare", e);
             }
         }
     }
