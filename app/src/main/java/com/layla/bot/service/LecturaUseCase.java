@@ -8,11 +8,11 @@ import java.util.List;
 public class LecturaUseCase {
 
     private final ChatParser chatParser;
-    private final BotState state;
+    private final BotStatusStore store;
 
-    public LecturaUseCase(ChatParser chatParser, BotState state) {
+    public LecturaUseCase(ChatParser chatParser, BotStatusStore store) {
         this.chatParser = chatParser;
-        this.state = state;
+        this.store = store;
     }
 
     /**
@@ -21,31 +21,38 @@ public class LecturaUseCase {
      */
     public boolean procesar(String conversacionVolcado) {
         if (conversacionVolcado == null || conversacionVolcado.isEmpty()) {
-            state.setEstado("Estás en Layla, pero no veo una conversación abierta.");
+            store.mutar(b -> b.estado(
+                    "Estás en Layla, pero no veo una conversación abierta."));
             return false;
         }
 
-        state.setConversacion(conversacionVolcado);
-
         List<Mensaje> mensajes = chatParser.parsear(conversacionVolcado);
         if (mensajes.isEmpty()) {
-            state.setEstado("Hay una conversación, pero no pude leer ningún mensaje.");
-            state.setUltimoEntrante("(ninguno)");
+            store.mutar(b -> b
+                    .conversacion(conversacionVolcado)
+                    .estado("Hay una conversación, pero no pude leer ningún mensaje.")
+                    .ultimoEntrante("(ninguno)"));
             return false;
         }
 
         Mensaje ultimo = mensajes.get(mensajes.size() - 1);
         if (!ultimo.esEntrante()) {
             Mensaje ultimoEntrante = chatParser.ultimoEntrante(conversacionVolcado);
-            state.setEstado("El último mensaje no es de EL (es tuyo o no se pudo identificar). "
-                    + "No hay nada que responder.");
-            state.setUltimoEntrante(
-                    ultimoEntrante != null ? ultimoEntrante.getTexto() : "(ninguno)");
+            final String texto = ultimoEntrante != null
+                    ? ultimoEntrante.getTexto()
+                    : "(ninguno)";
+            store.mutar(b -> b
+                    .conversacion(conversacionVolcado)
+                    .estado("El último mensaje no es de EL (es tuyo o no se pudo identificar). "
+                            + "No hay nada que responder.")
+                    .ultimoEntrante(texto));
             return false;
         }
 
-        state.setEstado("El último mensaje es de EL: hay algo que responder.");
-        state.setUltimoEntrante(ultimo.getTexto());
+        store.mutar(b -> b
+                .conversacion(conversacionVolcado)
+                .estado("El último mensaje es de EL: hay algo que responder.")
+                .ultimoEntrante(ultimo.getTexto()));
         return true;
     }
 }
