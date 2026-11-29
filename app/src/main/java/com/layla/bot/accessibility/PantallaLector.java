@@ -15,6 +15,7 @@ public class PantallaLector {
         public String diagnostico;   // motivo si no se pudo leer
         public String conversacion;
         public String nombre = "";
+        public String pantalla;      // estructura de la pantalla (solo si no hay chat abierto)
         public String error;
     }
 
@@ -41,6 +42,9 @@ public class PantallaLector {
             }
             r.conversacion = chatReader.leerConversacion(root);
             r.nombre = chatReader.leerNombreUsuario(root);
+            if (r.conversacion == null) {
+                r.pantalla = chatReader.volcarPantalla(root);
+            }
             r.leido = true;
         } catch (Exception e) {
             r.error = String.valueOf(e);
