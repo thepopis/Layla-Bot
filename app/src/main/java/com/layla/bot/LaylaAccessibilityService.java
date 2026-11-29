@@ -19,8 +19,8 @@ import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.ChatParser;
 import com.layla.bot.domain.PromptBuilder;
-import com.layla.bot.service.AutoResponderUseCase;
-import com.layla.bot.service.BotState;
+import com.layla.bot.domain.model.Mensaje;
+import com.layla.bot.service.BotStatusStore;
 import com.layla.bot.service.CooldownNombres;
 import com.layla.bot.service.DatasetRecorder;
 import com.layla.bot.service.LecturaUseCase;
@@ -43,11 +43,10 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private ChatReader chatReader;
     private ChatWriter chatWriter;
     private ChatParser chatParser;
-    private BotState state;
+    private BotStatusStore store;
     private LecturaUseCase lecturaUseCase;
     private ResponderUseCase responderUseCase;
     private DatasetRecorder datasetRecorder;
-    private AutoResponderUseCase autoResponderUseCase;
     private IaRepository iaRepository;
     private BubbleOverlay bubbleOverlay;
     private CooldownNombres cooldown;
@@ -56,15 +55,18 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private int eventos = 0;
     private int lecturas = 0;
     private String ultimaAccion = "-";
+
     private long ultimoIntentoManitosMs = 0;
     private boolean rondaManitosEnCurso = false;
+
+    // Estado para evitar responder dos veces al mismo mensaje
+    private String ultimaClaveRespondida = null;
+    private String ultimoMensajeRespondido = null;
+    private String chatActual = null;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener alCambiarPrefs =
             (sp, clave) -> {
                 if (SecurePrefs.K_AUTO_ACTIVO.equals(clave)) {
-                    if (sp.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false) && autoResponderUseCase != null) {
-                        autoResponderUseCase.reset();
-                    }
                     actualizarBurbuja();
                 }
             };
@@ -79,38 +81,34 @@ public class LaylaAccessibilityService extends AccessibilityService {
             prefs = SecurePrefs.get(this);
             prefs.registerOnSharedPreferenceChangeListener(alCambiarPrefs);
 
-            state = new BotState(this);
-            state.setErrorBurbuja("");
+            store = BotStatusStore.get();
+            store.mutar(b -> b.errorBurbuja(""));
 
             chatReader = new ChatReader();
             chatWriter = new ChatWriter(this, handler);
             chatParser = new ChatParser();
-            lecturaUseCase = new LecturaUseCase(chatParser, state);
+            lecturaUseCase = new LecturaUseCase(chatParser, store);
             iaRepository = new IaRepository();
             responderUseCase = new ResponderUseCase(
                     iaRepository, new PromptBuilder(), chatWriter, handler);
             datasetRecorder = new DatasetRecorder(this);
             cooldown = new CooldownNombres(prefs);
             cooldown.limpiar();
-            autoResponderUseCase = new AutoResponderUseCase(
-                    chatReader, chatWriter, chatParser, responderUseCase,
-                    datasetRecorder, iaRepository);
 
             bubbleOverlay = new BubbleOverlay(this, prefs,
-                activo -> {
-                    if (activo && autoResponderUseCase != null) autoResponderUseCase.reset();
-                    actualizarBurbuja();
-                },
+                activo -> actualizarBurbuja(),
                 error -> {
-                    if (state != null) state.setErrorBurbuja(error);
+                    if (store != null) store.mutar(b -> b.errorBurbuja(error));
                 }
             );
 
             eventos = 0;
             lecturas = 0;
             ultimaAccion = "-";
-            state.marcarServicioActivo(true);
-            state.setDiagnostico("esperando eventos de Layla");
+            store.mutar(b -> b
+                    .serviceActive(true)
+                    .estado("Servicio conectado. Abre un chat en Layla.")
+                    .diagnostico("esperando eventos de Layla"));
 
             handler.postDelayed(() -> {
                 if (bubbleOverlay != null) bubbleOverlay.crear();
@@ -120,7 +118,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
         } catch (Exception e) {
             String error = "onServiceConnected: " + e.getClass().getSimpleName() + ": " + e.getMessage();
             Log.e(TAG, error, e);
-            if (state != null) state.setErrorBurbuja(error);
+            if (store != null) store.mutar(b -> b.errorBurbuja(error));
         }
     }
 
@@ -135,7 +133,8 @@ public class LaylaAccessibilityService extends AccessibilityService {
         super.onDestroy();
         if (bubbleOverlay != null) bubbleOverlay.quitar();
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(alCambiarPrefs);
-        if (state != null) state.marcarServicioActivo(false);
+        if (store != null) store.mutar(b -> b.serviceActive(false)
+                .estado("Servicio desconectado."));
         instance = null;
     }
 
@@ -160,14 +159,14 @@ public class LaylaAccessibilityService extends AccessibilityService {
     public void onInterrupt() {}
 
     public static String informe() {
-        if (instance == null || instance.state == null) return "Servicio no conectado aún.";
-        return instance.state.informe();
+        if (instance == null || instance.store == null) return "Servicio no conectado aún.";
+        // BotState.informe() ya no existe; devolvemos un informe mínimo para compatibilidad.
+        com.layla.bot.domain.BotStatus s = instance.store.actual();
+        return "ESTADO: " + s.estado + "\nDIAGNÓSTICO: " + s.diagnostico;
     }
 
     public static void reiniciarAutoResponder() {
-        if (instance != null && instance.autoResponderUseCase != null) {
-            instance.autoResponderUseCase.reset();
-        }
+        // Ya no hay AutoResponderUseCase; el servicio se reinicia solo en cada evento.
     }
 
     private void leerPantalla() {
@@ -185,17 +184,27 @@ public class LaylaAccessibilityService extends AccessibilityService {
             }
 
             lecturas++;
-            state.setPantalla(chatReader.volcarPantalla(root));
             String conversacion = chatReader.leerConversacion(root);
             diagnostico(conversacion == null
                     ? "lista de chat NO encontrada"
                     : "lista de chat encontrada");
             lecturaUseCase.procesar(conversacion);
 
-            intentarResponder(root, conversacion);
+            if (conversacion != null) {
+                intentarResponder(root, conversacion);
+            } else {
+                // No estamos en chat: comprobar si toca ronda de manitos
+                if (!rondaManitosEnCurso && !hayBotonSiguienteChat(root)) {
+                    long ahora = System.currentTimeMillis();
+                    if (ahora - ultimoIntentoManitosMs >= Config.ESPERA_ANTES_DE_MANITOS_MS) {
+                        ultimoIntentoManitosMs = ahora;
+                        lanzarRondaManitos();
+                    }
+                }
+            }
         } catch (Exception e) {
             Log.e(TAG, "Error al leer", e);
-            state.setEstado("Error al leer: " + e);
+            store.mutar(b -> b.estado("Error al leer: " + e));
         } finally {
             NodeUtils.recycle(root);
         }
@@ -203,37 +212,72 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
     private void intentarResponder(AccessibilityNodeInfo root, String conversacion) {
         if (!prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
-        if (autoResponderUseCase == null) return;
+        if (responderUseCase == null) return;
 
         String nombre = leerNombre(root);
         String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
         String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
+        if (cuenta.isEmpty() || token.isEmpty()) return;
 
-        // ¿Estamos en un chat abierto?
-        if (conversacion != null) {
-            // Flujo normal de auto-respuesta
-            autoResponderUseCase.procesar(conversacion, nombre, cuenta, token,
-                    mensaje -> {
-                        ultimaAccion = mensaje;
+        List<Mensaje> mensajes = chatParser.parsear(conversacion);
+        if (mensajes.isEmpty()) return;
+
+        // Cambio de chat: resetear claves
+        String chatId = nombre != null ? nombre : "";
+        if (!chatId.equals(chatActual)) {
+            chatActual = chatId;
+            ultimaClaveRespondida = null;
+            ultimoMensajeRespondido = null;
+        }
+
+        Mensaje ultimo = mensajes.get(mensajes.size() - 1);
+        boolean ultimoEsEntrante = ultimo.esEntrante();
+
+        if (ultimoEsEntrante) {
+            // Comprobar cooldown por nombre
+            if (!cooldown.puedeEscribir(nombre)) {
+                diagnostico("cooldown activo para " + nombre);
+                return;
+            }
+
+            String clave = mensajes.size() + "|" + ultimo.getTexto();
+            if (clave.equals(ultimaClaveRespondida)) {
+                return; // ya respondido
+            }
+            ultimaClaveRespondida = clave;
+            ultimoMensajeRespondido = ultimo.getTexto();
+            diagnostico("generando respuesta para: " + ultimo.getTexto());
+
+            responderUseCase.responder(cuenta, token, nombre, conversacion,
+                    ultimo.getTexto(),
+                    () -> prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false),
+                    resultado -> {
+                        ultimaAccion = resultado;
+                        cooldown.marcarEscrito(nombre);
+                        String proveedor = iaRepository.getUltimoProveedor();
+                        datasetRecorder.guardar(ultimo.getTexto(), resultado, nombre, proveedor);
                         actualizarBurbuja();
                         diagnostico("auto");
                     });
-            return;
-        }
+        } else {
+            // Último es mío o desconocido: apertura proactiva si no hemos escrito aún
+            if (ultimoMensajeRespondido != null) return;
+            if (!cooldown.puedeEscribir(nombre)) return;
 
-        // No estamos en chat. ¿Está ll_next_unread disponible en algún chat?
-        // Si NO hay chats abiertos y no hay ronda en curso, comprobamos si toca
-        // lanzar una ronda de manitos.
-        if (!rondaManitosEnCurso && !hayBotonSiguienteChat(root)) {
-            long ahora = System.currentTimeMillis();
-            if (ahora - ultimoIntentoManitosMs >= Config.ESPERA_ANTES_DE_MANITOS_MS) {
-                ultimoIntentoManitosMs = ahora;
-                lanzarRondaManitos();
-            }
+            diagnostico("generando apertura");
+            responderUseCase.abrirConversacion(cuenta, token, nombre, conversacion,
+                    () -> prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false),
+                    resultado -> {
+                        ultimaAccion = resultado;
+                        cooldown.marcarEscrito(nombre);
+                        String proveedor = iaRepository.getUltimoProveedor();
+                        datasetRecorder.guardar("(apertura)", resultado, nombre, proveedor);
+                        actualizarBurbuja();
+                        diagnostico("apertura");
+                    });
         }
     }
 
-    /** Devuelve true si el botón ll_next_unread está presente en algún chat. */
     private boolean hayBotonSiguienteChat(AccessibilityNodeInfo root) {
         if (root == null) return false;
         List<AccessibilityNodeInfo> nodos = null;
@@ -246,18 +290,11 @@ public class LaylaAccessibilityService extends AccessibilityService {
         }
     }
 
-    /**
-     * Lanza una ronda de manitos en la pantalla actual (debe ser "Nuevo"
-     * o la lista de chats). Al terminar, vuelve al chat y verifica si apareció
-     * el botón ll_next_unread. Si no, vuelve a lanzar otra ronda tras un tiempo.
-     */
     private void lanzarRondaManitos() {
         if (rondaManitosEnCurso) return;
         rondaManitosEnCurso = true;
         diagnostico("lanzando ronda de manitos");
 
-        // Si no estamos en la pantalla de "Nuevo" o lista, ir a ella: pulsar atrás
-        // hasta llegar. Probamos con una pulsación de atrás y luego lanzamos.
         chatWriter.pulsarAtras();
         handler.postDelayed(() -> {
             ManitosRonda ronda = new ManitosRonda(
@@ -268,22 +305,18 @@ public class LaylaAccessibilityService extends AccessibilityService {
                 rondaManitosEnCurso = false;
                 diagnostico("ronda manitos: " + motivo);
                 if (alMenosUna) {
-                    // Volver al chat y verificar
                     handler.postDelayed(() -> {
                         chatWriter.pulsarAtras();
                         handler.postDelayed(this::verificarChatYReanudar,
                                 Config.ESPERA_DESPUES_DE_RONDA_MS);
                     }, 1000);
                 } else {
-                    // No se tocó nada: probablemente sin monedas o sin manitos.
-                    // Volver al chat normal.
                     handler.postDelayed(() -> chatWriter.pulsarAtras(), 500);
                 }
             });
         }, 500);
     }
 
-    /** Vuelve a mirar si hay ll_next_unread. Si no, relanza ronda. */
     private void verificarChatYReanudar() {
         AccessibilityNodeInfo root = null;
         try {
@@ -297,7 +330,6 @@ public class LaylaAccessibilityService extends AccessibilityService {
                 return;
             }
             if (!prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
-            // Seguir con otra ronda
             handler.postDelayed(this::lanzarRondaManitos, Config.ESPERA_ANTES_DE_MANITOS_MS);
         } finally {
             NodeUtils.recycle(root);
@@ -318,18 +350,17 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
     private void diagnostico(String detalle) {
         String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
-        state.setDiagnostico("eventos: " + eventos
+        store.mutar(b -> b.diagnostico("eventos: " + eventos
                 + " · lecturas: " + lecturas
                 + " · " + detalle
                 + " · bot: " + ultimaAccion
-                + " · " + hora);
+                + " · " + hora));
     }
 
     private void actualizarBurbuja() {
         if (bubbleOverlay == null) return;
         boolean activo = prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
-        boolean esperando = autoResponderUseCase != null
-                && autoResponderUseCase.isEsperandoRespuesta();
+        boolean esperando = false;
         bubbleOverlay.actualizar(activo, esperando);
     }
 }
