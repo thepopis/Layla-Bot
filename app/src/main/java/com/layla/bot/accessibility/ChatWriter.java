@@ -7,11 +7,14 @@ import android.content.ClipboardManager;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Handler;
+import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.List;
 
 public class ChatWriter {
+
+    private static final String TAG = "ChatWriter";
 
     public interface Callback {
         void onResultado(String mensaje);
@@ -26,14 +29,25 @@ public class ChatWriter {
     }
 
     public void escribirYEnviar(String texto, Callback cb) {
-        // Paso 1: buscar la caja y hacer clic
-        AccessibilityNodeInfo caja = buscarCaja();
-        if (caja == null) {
-            cb.onResultado("Falló: no encuentro la caja de texto (¿sigues en Layla?).");
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null || !Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
+            NodeUtils.recycle(root);
+            cb.onResultado("Falló: no estás en Layla.");
             return;
         }
+
+        List<AccessibilityNodeInfo> cajas =
+                root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/et_input_msg");
+        if (cajas == null || cajas.isEmpty()) {
+            NodeUtils.recycle(root);
+            cb.onResultado("Falló: no encuentro la caja de texto.");
+            return;
+        }
+
+        AccessibilityNodeInfo caja = cajas.get(0);
         if (!caja.isEditable()) {
-            NodeUtils.recycle(caja);
+            NodeUtils.recycleAll(cajas);
+            NodeUtils.recycle(root);
             cb.onResultado("Falló: el nodo no es editable.");
             return;
         }
@@ -44,22 +58,13 @@ public class ChatWriter {
             cm.setPrimaryClip(ClipData.newPlainText("layla", texto));
         }
 
-        final boolean click = caja.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        NodeUtils.recycle(caja);
-
-        // Paso 2: volver a buscar la caja y pegar
+        boolean click = caja.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         handler.postDelayed(() -> {
-            AccessibilityNodeInfo caja2 = buscarCaja();
-            if (caja2 == null) {
-                cb.onResultado("Falló: la caja de texto desapareció antes de pegar.");
-                return;
-            }
-            final boolean paste = caja2.performAction(AccessibilityNodeInfo.ACTION_PASTE);
-            NodeUtils.recycle(caja2);
-
-            // Paso 3: pulsar enviar (esto ya busca el botón de nuevo)
+            boolean paste = caja.performAction(AccessibilityNodeInfo.ACTION_PASTE);
             handler.postDelayed(() -> {
                 boolean enviado = pulsarEnviar();
+                NodeUtils.recycleAll(cajas);
+                NodeUtils.recycle(root);
                 cb.onResultado("click=" + click + ", paste=" + paste + ", enviado=" + enviado);
             }, Config.DELAY_PASTE_A_ENVIAR_MS);
         }, Config.DELAY_CLICK_A_PASTE_MS);
@@ -105,7 +110,13 @@ public class ChatWriter {
                     return;
                 }
 
-                boolean ok = tocar(rect);
+                Path path = new Path();
+                path.moveTo(rect.centerX(), rect.centerY());
+                GestureDescription.StrokeDescription stroke =
+                        new GestureDescription.StrokeDescription(path, 0L, 100L);
+                GestureDescription gesture = new GestureDescription.Builder()
+                        .addStroke(stroke).build();
+                boolean ok = service.dispatchGesture(gesture, null, null);
                 cb.onResultado("OK: siguiente chat pulsado (tap gestual=" + ok + ").");
             } finally {
                 NodeUtils.recycleAll(botones);
@@ -115,25 +126,48 @@ public class ChatWriter {
         }
     }
 
-    // ---------------------------------------------------------------
+    /** Pulsa el botón "atrás" del sistema para salir del chat. */
+    public void pulsarAtras() {
+        try {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo pulsar atrás", e);
+        }
+    }
 
     /**
-     * Busca la caja de texto en la pantalla de ahora mismo.
-     * Devuelve null si no hay ventana, no es Layla o no está la caja.
-     * Quien la recibe debe reciclarla.
+     * Abre el chat en la posición `idx` de la lista de chats (rv_chat_list).
+     * Devuelve true si encontró la fila y pudo hacer clic.
      */
-    private AccessibilityNodeInfo buscarCaja() {
+    public boolean abrirChatPorIndice(int idx) {
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (root == null) return null;
+        if (root == null) return false;
         try {
-            if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) return null;
-
-            List<AccessibilityNodeInfo> cajas =
-                    root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/et_input_msg");
-            if (cajas == null || cajas.isEmpty()) return null;
-
-            for (int i = 1; i < cajas.size(); i++) NodeUtils.recycle(cajas.get(i));
-            return cajas.get(0);
+            List<AccessibilityNodeInfo> listas =
+                    root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/rv_chat_list");
+            if (listas == null || listas.isEmpty()) return false;
+            try {
+                AccessibilityNodeInfo lista = listas.get(0);
+                List<AccessibilityNodeInfo> filas = new java.util.ArrayList<>();
+                for (int i = 0; i < lista.getChildCount(); i++) {
+                    AccessibilityNodeInfo h = lista.getChild(i);
+                    if (h == null) continue;
+                    String id = h.getViewIdResourceName();
+                    if (id != null && id.endsWith("/cl_msg_content")) {
+                        filas.add(h);
+                    } else {
+                        NodeUtils.recycle(h);
+                    }
+                }
+                try {
+                    if (idx < 0 || idx >= filas.size()) return false;
+                    return filas.get(idx).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                } finally {
+                    NodeUtils.recycleAll(filas);
+                }
+            } finally {
+                NodeUtils.recycleAll(listas);
+            }
         } finally {
             NodeUtils.recycle(root);
         }
@@ -163,23 +197,18 @@ public class ChatWriter {
                 boton.getBoundsInScreen(rect);
                 if (rect.width() <= 0 || rect.height() <= 0) return false;
 
-                return tocar(rect);
+                Path path = new Path();
+                path.moveTo(rect.centerX(), rect.centerY());
+                GestureDescription.StrokeDescription stroke =
+                        new GestureDescription.StrokeDescription(path, 0L, 100L);
+                GestureDescription gesture = new GestureDescription.Builder()
+                        .addStroke(stroke).build();
+                return service.dispatchGesture(gesture, null, null);
             } finally {
                 NodeUtils.recycleAll(botones);
             }
         } finally {
             NodeUtils.recycle(raiz);
         }
-    }
-
-    /** Toca con el dedo el centro de un rectángulo de la pantalla. */
-    private boolean tocar(Rect rect) {
-        Path path = new Path();
-        path.moveTo(rect.centerX(), rect.centerY());
-        GestureDescription.StrokeDescription stroke =
-                new GestureDescription.StrokeDescription(path, 0L, 100L);
-        GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(stroke).build();
-        return service.dispatchGesture(gesture, null, null);
     }
 }
