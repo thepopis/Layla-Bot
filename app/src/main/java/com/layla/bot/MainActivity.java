@@ -2,26 +2,24 @@ package com.layla.bot;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
-import com.layla.bot.domain.model.Mensaje;
+import com.layla.bot.ui.ChatAdapter;
 import com.layla.bot.ui.MainUiState;
 import com.layla.bot.ui.MainViewModel;
 
@@ -37,7 +35,9 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvUltimo;
     private TextView tvResultadoIa;
     private TextView tvIaEstado;
-    private LinearLayout llChat;
+    private TextView tvChatVacio;
+    private RecyclerView rvChat;
+    private ChatAdapter chatAdapter;
     private SwitchCompat swAuto;
 
     private SharedPreferences prefs;
@@ -57,7 +57,8 @@ public class MainActivity extends AppCompatActivity {
         tvUltimo = findViewById(R.id.tv_ultimo);
         tvResultadoIa = findViewById(R.id.tv_resultado_ia);
         tvIaEstado = findViewById(R.id.tv_ia_estado);
-        llChat = findViewById(R.id.ll_chat);
+        tvChatVacio = findViewById(R.id.tv_chat_vacio);
+        rvChat = findViewById(R.id.rv_chat);
         swAuto = findViewById(R.id.sw_auto);
         TextView tvFecha = findViewById(R.id.tv_fecha);
 
@@ -67,6 +68,11 @@ public class MainActivity extends AppCompatActivity {
         EditText etKey = findViewById(R.id.et_api_key);
         Button guardarKey = findViewById(R.id.btn_guardar_key);
         Button probarIa = findViewById(R.id.btn_probar_ia);
+
+        // RecyclerView del chat
+        chatAdapter = new ChatAdapter();
+        rvChat.setLayoutManager(new LinearLayoutManager(this));
+        rvChat.setAdapter(chatAdapter);
 
         tvFecha.setText(new SimpleDateFormat("d MMM yyyy", new Locale("es")).format(new Date()));
         actualizarEstadoIa();
@@ -137,9 +143,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /**
-     * Configura el switch de respuesta automática que ahora vive en el XML.
-     */
     private void configurarSwitch() {
         swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
         swAuto.setOnCheckedChangeListener((boton, activo) -> {
@@ -151,9 +154,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Pinta la pantalla a partir de un MainUiState.
-     */
     private void render(MainUiState ui) {
         if (ui == null) return;
 
@@ -165,19 +165,10 @@ public class MainActivity extends AppCompatActivity {
         tvEstado.setText(ui.estado.isEmpty() ? "—" : ui.estado);
         tvUltimo.setText(ui.ultimoEntrante.isEmpty() ? "—" : ui.ultimoEntrante);
 
-        llChat.removeAllViews();
-        if (ui.mensajes.isEmpty()) {
-            TextView vacio = new TextView(this);
-            vacio.setText("Sin mensajes visibles");
-            vacio.setTextColor(0xFF6B7785);
-            vacio.setTextSize(13);
-            llChat.addView(vacio);
-        } else {
-            for (Mensaje m : ui.mensajes) {
-                boolean mio = m.getAutor() == Mensaje.Autor.YO;
-                agregarBurbuja(m.getTexto(), mio);
-            }
-        }
+        chatAdapter.submitList(ui.mensajes);
+        boolean vacio = ui.mensajes.isEmpty();
+        tvChatVacio.setVisibility(vacio ? View.VISIBLE : View.GONE);
+        rvChat.setVisibility(vacio ? View.GONE : View.VISIBLE);
     }
 
     private void actualizarEstadoIa() {
@@ -186,39 +177,5 @@ public class MainActivity extends AppCompatActivity {
         boolean gem = !prefs.getString(SecurePrefs.K_GEMINI_KEY, "").isEmpty();
         tvIaEstado.setText("Cloudflare: " + (cf ? "guardado ✓" : "falta")
                 + "   ·   Gemini: " + (gem ? "guardado ✓" : "no (opcional)"));
-    }
-
-    private void agregarBurbuja(String texto, boolean mio) {
-        TextView t = new TextView(this);
-        t.setText(texto);
-        t.setTextSize(14);
-        t.setTextColor(mio ? Color.WHITE : 0xFF1F2933);
-
-        GradientDrawable fondo = new GradientDrawable();
-        fondo.setColor(mio ? 0xFF4C8DF6 : 0xFFFFFFFF);
-        float grande = dp(18);
-        float chico = dp(4);
-        if (mio) {
-            fondo.setCornerRadii(new float[]{grande, grande, grande, grande,
-                    chico, chico, grande, grande});
-        } else {
-            fondo.setCornerRadii(new float[]{grande, grande, grande, grande,
-                    grande, grande, chico, chico});
-            fondo.setStroke(dp(1), 0xFFE1E7EE);
-        }
-        t.setBackground(fondo);
-
-        t.setPadding(dp(14), dp(10), dp(14), dp(10));
-        t.setMaxWidth(dp(260));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.gravity = mio ? Gravity.END : Gravity.START;
-        lp.topMargin = dp(6);
-        llChat.addView(t, lp);
-    }
-
-    private int dp(int valor) {
-        return Math.round(valor * getResources().getDisplayMetrics().density);
     }
 }
