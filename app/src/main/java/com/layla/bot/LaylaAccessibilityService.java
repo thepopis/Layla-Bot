@@ -54,11 +54,6 @@ public class LaylaAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() {}
 
-    public static String informe() {
-        if (instance == null || instance.controller == null) return "Servicio no conectado aún.";
-        return instance.controller.informe();
-    }
-
     public static void reiniciarAutoResponder() {
         if (instance != null && instance.controller != null) {
             instance.controller.reiniciar();
