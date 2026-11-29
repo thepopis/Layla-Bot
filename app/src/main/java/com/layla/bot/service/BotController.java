@@ -31,10 +31,12 @@ import java.util.concurrent.RejectedExecutionException;
  */
 public class BotController {
     private static final String TAG = "LaylaBot";
+    private static final String PREFS_ANTIGUAS = "layla_bot_state";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final AccessibilityService service;
     private final SharedPreferences prefs;
-    private final BotState state;
+    private final BotStatusStore store = BotStatusStore.get();
     private final PantallaLector lector;
     private final LecturaUseCase lecturaUseCase;
     private final BotEngine botEngine;
@@ -53,8 +55,8 @@ public class BotController {
     private String ultimaAccion = "-";
 
     public BotController(AccessibilityService service) {
+        this.service = service;
         prefs = SecurePrefs.get(service);
-        state = new BotState(service);
 
         ChatParser parser = new ChatParser();
         ChatWriter writer = new ChatWriter(service, handler);
@@ -64,7 +66,7 @@ public class BotController {
 
         botEngine = new BotEngine(new AutoResponder(parser), writer, responder,
                 new DatasetRecorder(service), ia);
-        lecturaUseCase = new LecturaUseCase(parser, state);
+        lecturaUseCase = new LecturaUseCase(parser, store);
         lector = new PantallaLector(service, new ChatReader());
 
         burbuja = new BubbleOverlay(service, prefs,
@@ -72,16 +74,25 @@ public class BotController {
                     if (activo) botEngine.reset();
                     actualizarBurbuja();
                 },
-                error -> state.setErrorBurbuja(error));
+                error -> setErrorBurbuja(error));
 
         eventos.setListener(this::leerPantalla);
     }
 
     public void iniciar() {
+        // Archivo de estado que ya no se usa desde la Fase 2
+        try {
+            service.deleteSharedPreferences(PREFS_ANTIGUAS);
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo borrar " + PREFS_ANTIGUAS, e);
+        }
+
         prefs.registerOnSharedPreferenceChangeListener(listenerPrefs);
-        state.setErrorBurbuja("");
-        state.marcarServicioActivo(true);
-        state.setDiagnostico("esperando eventos de Layla");
+        setErrorBurbuja("");
+        store.mutar(b -> b
+                .serviceActive(true)
+                .estado("Servicio conectado. Abre un chat en Layla.")
+                .diagnostico("esperando eventos de Layla"));
         handler.postDelayed(() -> burbuja.crear(), 500);
     }
 
@@ -91,7 +102,9 @@ public class BotController {
         hilo.shutdownNow();
         burbuja.quitar();
         prefs.unregisterOnSharedPreferenceChangeListener(listenerPrefs);
-        state.marcarServicioActivo(false);
+        store.mutar(b -> b
+                .serviceActive(false)
+                .estado("Servicio desconectado."));
     }
 
     public void quitarBurbuja() {
@@ -104,10 +117,6 @@ public class BotController {
 
     public void reiniciar() {
         botEngine.reset();
-    }
-
-    public String informe() {
-        return state.informe();
     }
 
     // ---------------------------------------------------------------
@@ -151,7 +160,7 @@ public class BotController {
         try {
             if (r.error != null) {
                 Log.e(TAG, "Error al leer: " + r.error);
-                state.setEstado("Error al leer: " + r.error);
+                setEstado("Error al leer: " + r.error);
                 return;
             }
             if (!r.leido) {
@@ -167,7 +176,7 @@ public class BotController {
             intentarResponder(r.nombre, r.conversacion);
         } catch (Exception e) {
             Log.e(TAG, "Error al aplicar lectura", e);
-            state.setEstado("Error al leer: " + e);
+            setEstado("Error al leer: " + e);
         }
     }
 
@@ -185,13 +194,23 @@ public class BotController {
                 });
     }
 
+    private void setEstado(String estado) {
+        store.mutar(b -> b.estado(estado));
+    }
+
+    private void setErrorBurbuja(String error) {
+        final String e = error != null ? error : "";
+        store.mutar(b -> b.errorBurbuja(e));
+    }
+
     private void diagnostico(String detalle) {
         String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
-        state.setDiagnostico("eventos: " + eventos.getEventos()
+        final String texto = "eventos: " + eventos.getEventos()
                 + " · lecturas: " + lecturas
                 + " · " + detalle
                 + " · bot: " + ultimaAccion
-                + " · " + hora);
+                + " · " + hora;
+        store.mutar(b -> b.diagnostico(texto));
     }
 
     private void actualizarBurbuja() {
