@@ -198,6 +198,15 @@
                     android:textSize="11sp"
                     android:textStyle="bold"/>
 
+                <TextView
+                    android:id="@+id/tv_chat_vacio"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Sin mensajes visibles"
+                    android:textColor="#6B7785"
+                    android:textSize="13sp"/>
+
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rv_chat"
                     android:layout_width="match_parent"
