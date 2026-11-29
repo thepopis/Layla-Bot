@@ -10,24 +10,48 @@ import android.os.Handler;
 import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import com.layla.bot.domain.port.ChatGateway;
+
 import java.util.List;
 
-public class ChatWriter {
+public class ChatWriter implements ChatGateway {
 
     private static final String TAG = "ChatWriter";
 
-    public interface Callback {
-        void onResultado(String mensaje);
-    }
-
     private final AccessibilityService service;
     private final Handler handler;
+    private final ChatReader chatReader = new ChatReader();
 
     public ChatWriter(AccessibilityService service, Handler handler) {
         this.service = service;
         this.handler = handler;
     }
 
+    // ---------- Implementación de ChatGateway ----------
+
+    @Override
+    public String leerConversacion() {
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return null;
+        try {
+            return chatReader.leerConversacion(root);
+        } finally {
+            NodeUtils.recycle(root);
+        }
+    }
+
+    @Override
+    public String leerNombre() {
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return "";
+        try {
+            return chatReader.leerNombreUsuario(root);
+        } finally {
+            NodeUtils.recycle(root);
+        }
+    }
+
+    @Override
     public void escribirYEnviar(String texto, Callback cb) {
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
         if (root == null || !Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
@@ -70,7 +94,7 @@ public class ChatWriter {
         }, Config.DELAY_CLICK_A_PASTE_MS);
     }
 
-    /** Pulsa el botón "siguiente chat" (ll_next_unread). */
+    @Override
     public void pulsarSiguienteChat(Callback cb) {
         AccessibilityNodeInfo raiz = service.getRootInActiveWindow();
         if (raiz == null) {
@@ -126,6 +150,8 @@ public class ChatWriter {
         }
     }
 
+    // ---------- Utilidades extra (no son de ChatGateway, pero las usamos en LaylaAccessibilityService) ----------
+
     /** Pulsa el botón "atrás" del sistema para salir del chat. */
     public void pulsarAtras() {
         try {
@@ -137,7 +163,6 @@ public class ChatWriter {
 
     /**
      * Abre el chat en la posición `idx` de la lista de chats (rv_chat_list).
-     * Devuelve true si encontró la fila y pudo hacer clic.
      */
     public boolean abrirChatPorIndice(int idx) {
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
