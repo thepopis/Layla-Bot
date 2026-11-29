@@ -1,6 +1,5 @@
 package com.layla.bot;
 
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -9,7 +8,6 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -29,7 +27,6 @@ import com.layla.bot.ui.MainViewModel;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
@@ -61,9 +58,9 @@ public class MainActivity extends AppCompatActivity {
         tvResultadoIa = findViewById(R.id.tv_resultado_ia);
         tvIaEstado = findViewById(R.id.tv_ia_estado);
         llChat = findViewById(R.id.ll_chat);
+        swAuto = findViewById(R.id.sw_auto);
         TextView tvFecha = findViewById(R.id.tv_fecha);
 
-        Button actualizar = findViewById(R.id.btn_actualizar);
         Button ajustes = findViewById(R.id.btn_ajustes);
         EditText etCfAccount = findViewById(R.id.et_cf_account);
         EditText etCfToken = findViewById(R.id.et_cf_token);
@@ -73,16 +70,10 @@ public class MainActivity extends AppCompatActivity {
 
         tvFecha.setText(new SimpleDateFormat("d MMM yyyy", new Locale("es")).format(new Date()));
         actualizarEstadoIa();
-        agregarInterruptorAuto();
+        configurarSwitch();
 
-        // ViewModel + observación del estado
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         viewModel.getUiState().observe(this, this::render);
-
-        // El botón "Actualizar" ya no hace falta (la UI se actualiza sola),
-        // pero lo dejamos como no-op para no romper el layout. En el Cambio 4
-        // lo quitamos del XML.
-        actualizar.setVisibility(View.GONE);
 
         View.OnClickListener abrirAjustes = v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -147,8 +138,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
+     * Configura el switch de respuesta automática que ahora vive en el XML.
+     */
+    private void configurarSwitch() {
+        swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
+        swAuto.setOnCheckedChangeListener((boton, activo) -> {
+            if (activo == prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
+            prefs.edit().putBoolean(SecurePrefs.K_AUTO_ACTIVO, activo).apply();
+            Toast.makeText(this,
+                    activo ? "Respuesta automática ACTIVADA" : "Respuesta automática apagada",
+                    Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    /**
      * Pinta la pantalla a partir de un MainUiState.
-     * Se llama cada vez que el BotStatusStore publica un cambio.
      */
     private void render(MainUiState ui) {
         if (ui == null) return;
@@ -161,7 +165,6 @@ public class MainActivity extends AppCompatActivity {
         tvEstado.setText(ui.estado.isEmpty() ? "—" : ui.estado);
         tvUltimo.setText(ui.ultimoEntrante.isEmpty() ? "—" : ui.ultimoEntrante);
 
-        // Reconstruir burbujas del chat
         llChat.removeAllViews();
         if (ui.mensajes.isEmpty()) {
             TextView vacio = new TextView(this);
@@ -175,24 +178,6 @@ public class MainActivity extends AppCompatActivity {
                 agregarBurbuja(m.getTexto(), mio);
             }
         }
-    }
-
-    private void agregarInterruptorAuto() {
-        swAuto = new SwitchCompat(this);
-        swAuto.setText("Respuesta automática con IA");
-        swAuto.setTextColor(0xFF1F2933);
-        swAuto.setTextSize(15);
-        swAuto.setPadding(dp(4), dp(14), dp(4), dp(4));
-        swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
-        swAuto.setOnCheckedChangeListener((boton, activo) -> {
-            if (activo == prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
-            prefs.edit().putBoolean(SecurePrefs.K_AUTO_ACTIVO, activo).apply();
-            Toast.makeText(this,
-                    activo ? "Respuesta automática ACTIVADA" : "Respuesta automática apagada",
-                    Toast.LENGTH_SHORT).show();
-        });
-        ViewGroup contenido = (ViewGroup) aviso.getParent();
-        contenido.addView(swAuto, contenido.indexOfChild(aviso));
     }
 
     private void actualizarEstadoIa() {
