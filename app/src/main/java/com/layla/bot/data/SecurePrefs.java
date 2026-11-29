@@ -16,12 +16,13 @@ public final class SecurePrefs {
 
     public static final String K_CF_ACCOUNT = "cf_account";
     public static final String K_CF_TOKEN   = "cf_token";
-   // Añade esta línea junto a las otras constantes:
-    public static final String K_ULTIMO_NOMBRE = "ultimo_nombre";
 
     public static final String K_AUTO_ACTIVO = "auto_activo";
     public static final String K_BUBBLE_X    = "bubble_x";
     public static final String K_BUBBLE_Y    = "bubble_y";
+
+    /** NUEVO: último nombre al que se escribió (para cooldown). */
+    public static final String K_ULTIMO_NOMBRE = "ultimo_nombre";
 
     private static volatile SharedPreferences instancia;
 
@@ -72,7 +73,6 @@ public final class SecurePrefs {
 
         huboMigracion |= moverString(legacy, secureEd, legacyEd, K_CF_ACCOUNT);
         huboMigracion |= moverString(legacy, secureEd, legacyEd, K_CF_TOKEN);
-        // Gemini ya no se usa: borrar del legacy si estaba.
         legacyEd.remove("gemini_key");
 
         huboMigracion |= moverSiNoExisteBool(legacy, secure, secureEd, legacyEd, K_AUTO_ACTIVO);
