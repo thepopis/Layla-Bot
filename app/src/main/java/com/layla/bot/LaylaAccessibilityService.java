@@ -2,61 +2,40 @@ package com.layla.bot;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
-import com.layla.bot.service.BotController;
-import com.layla.bot.service.BotStatusStore;
+import com.layla.bot.accessibility.ChatReader;
+import com.layla.bot.accessibility.ChatWriter;
+import com.layla.bot.accessibility.Config;
+import com.layla.bot.accessibility.ManitosRonda;
+import com.layla.bot.accessibility.NodeUtils;
+import com.layla.bot.data.IaRepository;
+import com.layla.bot.data.SecurePrefs;
+import com.layla.bot.domain.ChatParser;
+import com.layla.bot.domain.PromptBuilder;
+import com.layla.bot.service.AutoResponderUseCase;
+import com.layla.bot.service.BotState;
+import com.layla.bot.service.CooldownNombres;
+import com.layla.bot.service.DatasetRecorder;
+import com.layla.bot.service.LecturaUseCase;
+import com.layla.bot.service.ResponderUseCase;
+import com.layla.bot.ui.BubbleOverlay;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 public class LaylaAccessibilityService extends AccessibilityService {
     private static final String TAG = "LaylaBot";
+    private static final long MAX_ESPERA_MS = 3000;
 
     private static LaylaAccessibilityService instance;
 
-    private BotController controller;
-
-    @Override
-    protected void onServiceConnected() {
-        super.onServiceConnected();
-        instance = this;
-        try {
-            if (controller != null) controller.detener();
-            controller = new BotController(this);
-            controller.iniciar();
-            Log.d(TAG, "onServiceConnected completado");
-        } catch (Exception e) {
-            String error = "onServiceConnected: " + e.getClass().getSimpleName()
-                    + ": " + e.getMessage();
-            Log.e(TAG, error, e);
-            BotStatusStore.get().mutar(b -> b.errorBurbuja(error));
-        }
-    }
-
-    @Override
-    public boolean onUnbind(Intent intent) {
-        if (controller != null) controller.quitarBurbuja();
-        return super.onUnbind(intent);
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        if (controller != null) controller.detener();
-        controller = null;
-        instance = null;
-    }
-
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (controller != null) controller.alEvento(event);
-    }
-
-    @Override
-    public void onInterrupt() {}
-
-    public static void reiniciarAutoResponder() {
-        if (instance != null && instance.controller != null) {
-            instance.controller.reiniciar();
-        }
-    }
-}
+    private final Handler handler = new Handler(Looper.getMainLooper
