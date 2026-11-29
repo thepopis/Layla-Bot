@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 
+import com.layla.bot.accessibility.AccessibilityChatGateway;
 import com.layla.bot.accessibility.AccessibilityEventSource;
 import com.layla.bot.accessibility.ChatReader;
 import com.layla.bot.accessibility.ChatWriter;
@@ -16,6 +17,7 @@ import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.AutoResponder;
 import com.layla.bot.domain.ChatParser;
 import com.layla.bot.domain.PromptBuilder;
+import com.layla.bot.domain.port.ChatGateway;
 import com.layla.bot.ui.BubbleOverlay;
 
 import java.text.SimpleDateFormat;
@@ -59,15 +61,17 @@ public class BotController {
         prefs = SecurePrefs.get(service);
 
         ChatParser parser = new ChatParser();
+        ChatReader reader = new ChatReader();
         ChatWriter writer = new ChatWriter(service, handler);
+        ChatGateway chat = new AccessibilityChatGateway(service, reader, writer);
         IaRepository ia = new IaRepository();
         ResponderUseCase responder =
-                new ResponderUseCase(ia, new PromptBuilder(), writer, handler);
+                new ResponderUseCase(ia, new PromptBuilder(), chat, handler);
 
-        botEngine = new BotEngine(new AutoResponder(parser), writer, responder,
+        botEngine = new BotEngine(new AutoResponder(parser), chat, responder,
                 new DatasetRecorder(service), ia);
         lecturaUseCase = new LecturaUseCase(parser, store);
-        lector = new PantallaLector(service, new ChatReader());
+        lector = new PantallaLector(service, reader);
 
         burbuja = new BubbleOverlay(service, prefs,
                 activo -> {
