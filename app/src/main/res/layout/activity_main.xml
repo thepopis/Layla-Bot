@@ -55,43 +55,27 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- Fila: estado + actualizar (oculto) -->
+            <!-- Tarjeta de estado -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:background="#FFFFFF"
+                android:orientation="vertical"
+                android:padding="14dp">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:background="#FFFFFF"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Layla Bot Activo"
-                        android:textColor="#2B323C"
-                        android:textSize="16sp"
-                        android:textStyle="bold"/>
-
-                    <TextView
-                        android:id="@+id/tv_servicio"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="12sp"/>
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btn_actualizar"
+                <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Actualizar"
-                    android:textSize="11sp"/>
+                    android:text="Layla Bot Activo"
+                    android:textColor="#2B323C"
+                    android:textSize="16sp"
+                    android:textStyle="bold"/>
+
+                <TextView
+                    android:id="@+id/tv_servicio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"/>
             </LinearLayout>
 
             <!-- Accesos rápidos -->
@@ -112,6 +96,22 @@
                 android:layout_height="wrap_content"
                 android:contentDescription="Abrir los ajustes de accesibilidad del sistema"
                 android:text="Ajustes de accesibilidad"/>
+
+            <!-- Switch de respuesta automática (antes se inyectaba por código) -->
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/sw_auto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#FFFFFF"
+                android:contentDescription="Activar o desactivar la respuesta automática con IA"
+                android:paddingStart="14dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="14dp"
+                android:text="Respuesta automática con IA"
+                android:textColor="#1F2933"
+                android:textSize="15sp"/>
 
             <!-- Aviso (solo si el servicio está apagado) -->
             <TextView
