@@ -1,7 +1,6 @@
 package com.layla.bot;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -76,7 +75,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
             prefs.registerOnSharedPreferenceChangeListener(alCambiarPrefs);
 
             state = new BotState(this);
-            state.setErrorBurbuja(""); // Limpiar error previo
+            state.setErrorBurbuja("");
 
             chatReader = new ChatReader();
             chatWriter = new ChatWriter(this, handler);
@@ -202,9 +201,8 @@ public class LaylaAccessibilityService extends AccessibilityService {
         String nombre = leerNombre(root);
         String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
         String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-        String gemini = prefs.getString(SecurePrefs.K_GEMINI_KEY, "");
 
-        autoResponderUseCase.procesar(conversacion, nombre, cuenta, token, gemini,
+        autoResponderUseCase.procesar(conversacion, nombre, cuenta, token,
                 mensaje -> {
                     ultimaAccion = mensaje;
                     actualizarBurbuja();
