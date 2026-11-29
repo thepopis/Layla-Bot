@@ -13,7 +13,9 @@ import com.layla.bot.domain.BotStatus;
  * - La pantalla se suscribe con {@link #observar()} y recibe la foto
  *   cada vez que cambia.
  *
- * Es thread-safe: se puede llamar desde cualquier hilo.
+ * Es thread-safe: se puede llamar desde cualquier hilo. La última foto
+ * se guarda en un campo propio (no en el LiveData) para que dos cambios
+ * seguidos no se pisen.
  */
 public final class BotStatusStore {
 
@@ -24,6 +26,7 @@ public final class BotStatusStore {
     }
 
     private final MutableLiveData<BotStatus> live = new MutableLiveData<>(BotStatus.vacio());
+    private BotStatus ultima = BotStatus.vacio();
 
     private BotStatusStore() {}
 
@@ -33,25 +36,24 @@ public final class BotStatusStore {
     }
 
     /** Devuelve la foto actual (para quien no quiera observar). */
-    public BotStatus actual() {
-        BotStatus s = live.getValue();
-        return s != null ? s : BotStatus.vacio();
+    public synchronized BotStatus actual() {
+        return ultima;
     }
 
     /** Aplica un cambio a la foto actual y publica la nueva. */
-    public void mutar(Mutador mutador) {
-        BotStatus actual = actual();
-        BotStatus.Builder b = actual.toBuilder();
+    public synchronized void mutar(Mutador mutador) {
+        BotStatus.Builder b = ultima.toBuilder();
         mutador.aplicar(b);
         publicar(b.build());
     }
 
     /** Reemplaza la foto entera (útil para resetear). */
-    public void reemplazar(BotStatus nueva) {
+    public synchronized void reemplazar(BotStatus nueva) {
         publicar(nueva);
     }
 
     private void publicar(BotStatus nueva) {
+        ultima = nueva;
         live.postValue(nueva);
     }
 
