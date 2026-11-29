@@ -65,11 +65,9 @@ public class MainActivity extends AppCompatActivity {
         Button ajustes = findViewById(R.id.btn_ajustes);
         EditText etCfAccount = findViewById(R.id.et_cf_account);
         EditText etCfToken = findViewById(R.id.et_cf_token);
-        EditText etKey = findViewById(R.id.et_api_key);
         Button guardarKey = findViewById(R.id.btn_guardar_key);
         Button probarIa = findViewById(R.id.btn_probar_ia);
 
-        // RecyclerView del chat
         chatAdapter = new ChatAdapter();
         rvChat.setLayoutManager(new LinearLayoutManager(this));
         rvChat.setAdapter(chatAdapter);
@@ -89,19 +87,16 @@ public class MainActivity extends AppCompatActivity {
         guardarKey.setOnClickListener(v -> {
             String cuenta = etCfAccount.getText().toString().trim();
             String token = etCfToken.getText().toString().trim();
-            String gemini = etKey.getText().toString().trim();
-            if (cuenta.isEmpty() && token.isEmpty() && gemini.isEmpty()) {
+            if (cuenta.isEmpty() && token.isEmpty()) {
                 Toast.makeText(this, "Pega primero algún dato", Toast.LENGTH_SHORT).show();
                 return;
             }
             SharedPreferences.Editor ed = prefs.edit();
             if (!cuenta.isEmpty()) ed.putString(SecurePrefs.K_CF_ACCOUNT, cuenta);
             if (!token.isEmpty()) ed.putString(SecurePrefs.K_CF_TOKEN, token);
-            if (!gemini.isEmpty()) ed.putString(SecurePrefs.K_GEMINI_KEY, gemini);
             ed.apply();
             etCfAccount.setText("");
             etCfToken.setText("");
-            etKey.setText("");
             actualizarEstadoIa();
             Toast.makeText(this, "Guardado", Toast.LENGTH_SHORT).show();
         });
@@ -109,9 +104,8 @@ public class MainActivity extends AppCompatActivity {
         probarIa.setOnClickListener(v -> {
             String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
             String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-            String gemini = prefs.getString(SecurePrefs.K_GEMINI_KEY, "");
-            if (cuenta.isEmpty() && token.isEmpty() && gemini.isEmpty()) {
-                Toast.makeText(this, "Guarda primero las claves", Toast.LENGTH_SHORT).show();
+            if (cuenta.isEmpty() || token.isEmpty()) {
+                Toast.makeText(this, "Guarda primero las claves de Cloudflare", Toast.LENGTH_SHORT).show();
                 return;
             }
             tvResultadoIa.setText("Probando... (puede tardar si la conexión está lenta)");
@@ -123,7 +117,7 @@ public class MainActivity extends AppCompatActivity {
                     String systemPrompt = promptBuilder.getSystemPrompt();
                     String mensaje = "Saluda en una frase corta en español, "
                             + "siguiendo las reglas de estilo.";
-                    String r = ia.generar(cuenta, token, gemini, systemPrompt, mensaje);
+                    String r = ia.generar(cuenta, token, systemPrompt, mensaje);
                     resultado = "[" + ia.getUltimoProveedor() + "] " + r.trim();
                 } catch (Exception e) {
                     resultado = "Error: " + e.getMessage();
@@ -174,8 +168,6 @@ public class MainActivity extends AppCompatActivity {
     private void actualizarEstadoIa() {
         boolean cf = !prefs.getString(SecurePrefs.K_CF_ACCOUNT, "").isEmpty()
                 && !prefs.getString(SecurePrefs.K_CF_TOKEN, "").isEmpty();
-        boolean gem = !prefs.getString(SecurePrefs.K_GEMINI_KEY, "").isEmpty();
-        tvIaEstado.setText("Cloudflare: " + (cf ? "guardado ✓" : "falta")
-                + "   ·   Gemini: " + (gem ? "guardado ✓" : "no (opcional)"));
+        tvIaEstado.setText("Cloudflare: " + (cf ? "guardado ✓" : "falta"));
     }
 }
