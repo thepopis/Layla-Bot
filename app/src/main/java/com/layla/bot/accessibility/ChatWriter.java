@@ -13,8 +13,6 @@ import java.util.List;
 
 public class ChatWriter {
 
-    private static final String LAYLA_PKG = "com.layla.chat";
-
     public interface Callback {
         void onResultado(String mensaje);
     }
@@ -28,25 +26,14 @@ public class ChatWriter {
     }
 
     public void escribirYEnviar(String texto, Callback cb) {
-        AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (root == null || !LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
-            NodeUtils.recycle(root);
-            cb.onResultado("Falló: no estás en Layla.");
+        // Paso 1: buscar la caja y hacer clic
+        AccessibilityNodeInfo caja = buscarCaja();
+        if (caja == null) {
+            cb.onResultado("Falló: no encuentro la caja de texto (¿sigues en Layla?).");
             return;
         }
-
-        List<AccessibilityNodeInfo> cajas =
-                root.findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/et_input_msg");
-        if (cajas == null || cajas.isEmpty()) {
-            NodeUtils.recycle(root);
-            cb.onResultado("Falló: no encuentro la caja de texto.");
-            return;
-        }
-
-        AccessibilityNodeInfo caja = cajas.get(0);
         if (!caja.isEditable()) {
-            NodeUtils.recycleAll(cajas);
-            NodeUtils.recycle(root);
+            NodeUtils.recycle(caja);
             cb.onResultado("Falló: el nodo no es editable.");
             return;
         }
@@ -57,13 +44,22 @@ public class ChatWriter {
             cm.setPrimaryClip(ClipData.newPlainText("layla", texto));
         }
 
-        boolean click = caja.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        final boolean click = caja.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        NodeUtils.recycle(caja);
+
+        // Paso 2: volver a buscar la caja y pegar
         handler.postDelayed(() -> {
-            boolean paste = caja.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+            AccessibilityNodeInfo caja2 = buscarCaja();
+            if (caja2 == null) {
+                cb.onResultado("Falló: la caja de texto desapareció antes de pegar.");
+                return;
+            }
+            final boolean paste = caja2.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+            NodeUtils.recycle(caja2);
+
+            // Paso 3: pulsar enviar (esto ya busca el botón de nuevo)
             handler.postDelayed(() -> {
                 boolean enviado = pulsarEnviar();
-                NodeUtils.recycleAll(cajas);
-                NodeUtils.recycle(root);
                 cb.onResultado("click=" + click + ", paste=" + paste + ", enviado=" + enviado);
             }, Config.DELAY_PASTE_A_ENVIAR_MS);
         }, Config.DELAY_CLICK_A_PASTE_MS);
@@ -79,7 +75,7 @@ public class ChatWriter {
 
         try {
             List<AccessibilityNodeInfo> botones =
-                    raiz.findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/ll_next_unread");
+                    raiz.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/ll_next_unread");
             if (botones == null || botones.isEmpty()) {
                 cb.onResultado("Falló: no encuentro ll_next_unread (¿no hay chats pendientes?).");
                 return;
@@ -109,13 +105,7 @@ public class ChatWriter {
                     return;
                 }
 
-                Path path = new Path();
-                path.moveTo(rect.centerX(), rect.centerY());
-                GestureDescription.StrokeDescription stroke =
-                        new GestureDescription.StrokeDescription(path, 0L, 100L);
-                GestureDescription gesture = new GestureDescription.Builder()
-                        .addStroke(stroke).build();
-                boolean ok = service.dispatchGesture(gesture, null, null);
+                boolean ok = tocar(rect);
                 cb.onResultado("OK: siguiente chat pulsado (tap gestual=" + ok + ").");
             } finally {
                 NodeUtils.recycleAll(botones);
@@ -125,13 +115,37 @@ public class ChatWriter {
         }
     }
 
+    // ---------------------------------------------------------------
+
+    /**
+     * Busca la caja de texto en la pantalla de ahora mismo.
+     * Devuelve null si no hay ventana, no es Layla o no está la caja.
+     * Quien la recibe debe reciclarla.
+     */
+    private AccessibilityNodeInfo buscarCaja() {
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return null;
+        try {
+            if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) return null;
+
+            List<AccessibilityNodeInfo> cajas =
+                    root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/et_input_msg");
+            if (cajas == null || cajas.isEmpty()) return null;
+
+            for (int i = 1; i < cajas.size(); i++) NodeUtils.recycle(cajas.get(i));
+            return cajas.get(0);
+        } finally {
+            NodeUtils.recycle(root);
+        }
+    }
+
     private boolean pulsarEnviar() {
         AccessibilityNodeInfo raiz = service.getRootInActiveWindow();
         if (raiz == null) return false;
 
         try {
             List<AccessibilityNodeInfo> botones =
-                    raiz.findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/iv_send");
+                    raiz.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/iv_send");
             if (botones == null || botones.isEmpty()) return false;
 
             AccessibilityNodeInfo boton = botones.get(0);
@@ -149,18 +163,23 @@ public class ChatWriter {
                 boton.getBoundsInScreen(rect);
                 if (rect.width() <= 0 || rect.height() <= 0) return false;
 
-                Path path = new Path();
-                path.moveTo(rect.centerX(), rect.centerY());
-                GestureDescription.StrokeDescription stroke =
-                        new GestureDescription.StrokeDescription(path, 0L, 100L);
-                GestureDescription gesture = new GestureDescription.Builder()
-                        .addStroke(stroke).build();
-                return service.dispatchGesture(gesture, null, null);
+                return tocar(rect);
             } finally {
                 NodeUtils.recycleAll(botones);
             }
         } finally {
             NodeUtils.recycle(raiz);
         }
+    }
+
+    /** Toca con el dedo el centro de un rectángulo de la pantalla. */
+    private boolean tocar(Rect rect) {
+        Path path = new Path();
+        path.moveTo(rect.centerX(), rect.centerY());
+        GestureDescription.StrokeDescription stroke =
+                new GestureDescription.StrokeDescription(path, 0L, 100L);
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(stroke).build();
+        return service.dispatchGesture(gesture, null, null);
     }
 }
