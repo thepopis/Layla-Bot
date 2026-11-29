@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "Layla-Bot"
 include ':app'
 include ':core'
+include ':domain'
