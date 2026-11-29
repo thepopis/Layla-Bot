@@ -16,6 +16,8 @@ public final class SecurePrefs {
 
     public static final String K_CF_ACCOUNT = "cf_account";
     public static final String K_CF_TOKEN   = "cf_token";
+   // Añade esta línea junto a las otras constantes:
+    public static final String K_ULTIMO_NOMBRE = "ultimo_nombre";
 
     public static final String K_AUTO_ACTIVO = "auto_activo";
     public static final String K_BUBBLE_X    = "bubble_x";
