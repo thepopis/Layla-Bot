@@ -14,7 +14,6 @@ public class AutoResponderUseCase {
         void onEstado(String mensaje);
     }
 
-    /** Tiempo mínimo entre dos intentos de apertura en el mismo chat. */
     private static final long INTERVALO_APERTURA_MS = 60000;
 
     private final ChatReader chatReader;
@@ -48,7 +47,7 @@ public class AutoResponderUseCase {
     }
 
     public void procesar(String conversacion, String nombreUsuario,
-                         String cfAccount, String cfToken, String geminiKey,
+                         String cfAccount, String cfToken,
                          Callback cb) {
         if (conversacion == null) conversacion = "";
 
@@ -103,7 +102,7 @@ public class AutoResponderUseCase {
             ultimaAperturaMs = System.currentTimeMillis();
             cb.onEstado("Generando mensaje de apertura...");
 
-            responderUseCase.abrirConversacion(cfAccount, cfToken, geminiKey,
+            responderUseCase.abrirConversacion(cfAccount, cfToken,
                     nombreUsuario, conversacion,
                     () -> true,
                     resultado -> {
@@ -127,7 +126,7 @@ public class AutoResponderUseCase {
         ultimoMensajeRespondido = ultimo.getTexto();
         cb.onEstado("Generando respuesta para: " + ultimo.getTexto());
 
-        responderUseCase.responder(cfAccount, cfToken, geminiKey, nombreUsuario,
+        responderUseCase.responder(cfAccount, cfToken, nombreUsuario,
                 conversacion, ultimo.getTexto(),
                 () -> true,
                 resultado -> {
