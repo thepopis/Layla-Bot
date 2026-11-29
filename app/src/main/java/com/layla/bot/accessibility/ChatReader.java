@@ -10,12 +10,10 @@ import java.util.Set;
 
 public class ChatReader {
 
-    private static final String LAYLA_PKG = "com.layla.chat";
-
     /** Devuelve "YO: ...\nEL: ...\n" o null si no hay chat abierto. */
     public String leerConversacion(AccessibilityNodeInfo root) {
         List<AccessibilityNodeInfo> listas =
-                root.findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/rvChattingList");
+                root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/rvChattingList");
         if (listas == null || listas.isEmpty()) return null;
 
         AccessibilityNodeInfo lista = listas.get(0);
@@ -62,7 +60,7 @@ public class ChatReader {
         Set<String> vistos = new HashSet<>();
 
         List<AccessibilityNodeInfo> listas =
-                root.findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/rvChattingList");
+                root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/rvChattingList");
         if (listas == null || listas.isEmpty()) return null;
 
         AccessibilityNodeInfo lista = listas.get(0);
@@ -79,7 +77,7 @@ public class ChatReader {
                 try { Thread.sleep(500); } catch (InterruptedException ignored) {}
 
                 List<AccessibilityNodeInfo> listas2 = root
-                        .findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/rvChattingList");
+                        .findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/rvChattingList");
                 if (listas2 == null || listas2.isEmpty()) break;
                 AccessibilityNodeInfo lista2 = listas2.get(0);
                 try {
@@ -95,7 +93,7 @@ public class ChatReader {
 
         // 3. Volver abajo del todo
         List<AccessibilityNodeInfo> listasFin = root
-                .findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/rvChattingList");
+                .findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/rvChattingList");
         if (listasFin != null && !listasFin.isEmpty()) {
             listasFin.get(0).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
             NodeUtils.recycleAll(listasFin);
@@ -139,7 +137,7 @@ public class ChatReader {
     /** Nombre del chico (puede ser vacío si no se encuentra). */
     public String leerNombreUsuario(AccessibilityNodeInfo root) {
         List<AccessibilityNodeInfo> nodos =
-                root.findAccessibilityNodeInfosByViewId(LAYLA_PKG + ":id/tv_nickname");
+                root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/tv_nickname");
         if (nodos == null || nodos.isEmpty()) return "";
         try {
             CharSequence t = nodos.get(0).getText();
