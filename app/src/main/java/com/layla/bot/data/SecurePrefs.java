@@ -7,27 +7,16 @@ import android.util.Log;
 import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
-/**
- * Punto único de acceso a las preferencias que contienen secretos (claves API).
- * Cifra con EncryptedSharedPreferences y migra desde las prefs en claro
- * de versiones anteriores.
- */
 public final class SecurePrefs {
 
     private static final String TAG = "SecurePrefs";
 
-    /** Nombre del archivo cifrado. Distinto del legacy para poder migrar. */
     public static final String FILE_SECURE = "layla_secure_prefs";
-
-    /** Nombre del archivo legacy en claro. Solo se usa durante la migración. */
     public static final String FILE_LEGACY = "layla_prefs";
 
-    // Claves de secretos.
     public static final String K_CF_ACCOUNT = "cf_account";
     public static final String K_CF_TOKEN   = "cf_token";
-    public static final String K_GEMINI_KEY = "gemini_key";
 
-    // Claves no secretas que también viven en este archivo.
     public static final String K_AUTO_ACTIVO = "auto_activo";
     public static final String K_BUBBLE_X    = "bubble_x";
     public static final String K_BUBBLE_Y    = "bubble_y";
@@ -36,10 +25,6 @@ public final class SecurePrefs {
 
     private SecurePrefs() {}
 
-    /**
-     * Devuelve las prefs cifradas. La primera vez, migra desde {@link #FILE_LEGACY}
-     * y borra las claves secretas del archivo legacy.
-     */
     public static SharedPreferences get(Context context) {
         if (instancia != null) return instancia;
         synchronized (SecurePrefs.class) {
@@ -85,7 +70,8 @@ public final class SecurePrefs {
 
         huboMigracion |= moverString(legacy, secureEd, legacyEd, K_CF_ACCOUNT);
         huboMigracion |= moverString(legacy, secureEd, legacyEd, K_CF_TOKEN);
-        huboMigracion |= moverString(legacy, secureEd, legacyEd, K_GEMINI_KEY);
+        // Gemini ya no se usa: borrar del legacy si estaba.
+        legacyEd.remove("gemini_key");
 
         huboMigracion |= moverSiNoExisteBool(legacy, secure, secureEd, legacyEd, K_AUTO_ACTIVO);
         huboMigracion |= moverSiNoExisteInt(legacy, secure, secureEd, legacyEd, K_BUBBLE_X);
