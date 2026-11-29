@@ -16,4 +16,18 @@ public final class Config {
 
     /** Tiempo máximo que el bot puede estar "respondiendo" antes de liberarse. */
     public static final long MAX_RESPONDIENDO_MS = 90000;
+
+    // ---- Manitos (saludos a usuarios nuevos) ----
+
+    /** Cuántas manitos se tocan por ronda (3 a 5). */
+    public static final int MANITOS_POR_RONDA = 4;
+
+    /** Tiempo entre manito y manito. */
+    public static final long ESPERA_ENTRE_MANITOS_MS = 3000;
+
+    /** Tiempo que se espera con ll_next_unread ausente antes de lanzar la ronda. */
+    public static final long ESPERA_ANTES_DE_MANITOS_MS = 10000;
+
+    /** Tiempo que se espera tras una ronda antes de volver a verificar el chat. */
+    public static final long ESPERA_DESPUES_DE_RONDA_MS = 5000;
 }
