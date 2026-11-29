@@ -3,6 +3,8 @@ package com.layla.bot.service;
 import com.layla.bot.domain.ChatParser;
 import com.layla.bot.domain.model.Mensaje;
 
+import java.util.List;
+
 /**
  * Decide si hay que saltar al siguiente chat.
  * Regla: si el último mensaje de la conversación no es de ELLOS, saltamos.
@@ -10,11 +12,11 @@ import com.layla.bot.domain.model.Mensaje;
 public class SiguienteChatUseCase {
 
     private final ChatParser chatParser;
-    private final BotState state;
+    private final BotStatusStore store;
 
-    public SiguienteChatUseCase(ChatParser chatParser, BotState state) {
+    public SiguienteChatUseCase(ChatParser chatParser, BotStatusStore store) {
         this.chatParser = chatParser;
-        this.state = state;
+        this.store = store;
     }
 
     /**
@@ -23,24 +25,24 @@ public class SiguienteChatUseCase {
      */
     public boolean debeSaltar(String conversacionVolcado) {
         if (conversacionVolcado == null || conversacionVolcado.isEmpty()) {
-            state.setEstado("No hay conversación abierta, no se puede saltar.");
+            store.mutar(b -> b.estado("No hay conversación abierta, no se puede saltar."));
             return false;
         }
 
         Mensaje ultimo = chatParser.ultimoEntrante(conversacionVolcado);
         if (ultimo == null) {
-            state.setEstado("El último mensaje no es del otro. Saltando al siguiente...");
+            store.mutar(b -> b.estado("El último mensaje no es del otro. Saltando al siguiente..."));
             return true;
         }
 
         // Comprobación extra: ¿el último mensaje de la lista es de ELLOS?
-        java.util.List<Mensaje> todos = chatParser.parsear(conversacionVolcado);
+        List<Mensaje> todos = chatParser.parsear(conversacionVolcado);
         if (!todos.isEmpty() && !todos.get(todos.size() - 1).esEntrante()) {
-            state.setEstado("El último mensaje es mío. Saltando al siguiente...");
+            store.mutar(b -> b.estado("El último mensaje es mío. Saltando al siguiente..."));
             return true;
         }
 
-        state.setEstado("El último mensaje es de ELLOS. No se salta.");
+        store.mutar(b -> b.estado("El último mensaje es de ELLOS. No se salta."));
         return false;
     }
 }
