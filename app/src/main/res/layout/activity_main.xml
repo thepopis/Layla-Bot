@@ -97,7 +97,6 @@
                 android:contentDescription="Abrir los ajustes de accesibilidad del sistema"
                 android:text="Ajustes de accesibilidad"/>
 
-            <!-- Switch de respuesta automática (antes se inyectaba por código) -->
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/sw_auto"
                 android:layout_width="match_parent"
@@ -199,13 +198,13 @@
                     android:textSize="11sp"
                     android:textStyle="bold"/>
 
-                <LinearLayout
-                    android:id="@+id/ll_chat"
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rv_chat"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:importantForAccessibility="no"
-                    android:orientation="vertical"/>
+                    android:nestedScrollingEnabled="false"
+                    android:importantForAccessibility="no"/>
             </LinearLayout>
 
             <!-- Claves de IA -->
