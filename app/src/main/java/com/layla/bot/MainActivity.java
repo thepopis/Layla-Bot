@@ -1,15 +1,11 @@
 package com.layla.bot;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -19,20 +15,25 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.lifecycle.ViewModelProvider;
 
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
-import com.layla.bot.service.BotState;
+import com.layla.bot.domain.model.Mensaje;
+import com.layla.bot.ui.MainUiState;
+import com.layla.bot.ui.MainViewModel;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
-    private TextView salida;
+
     private TextView aviso;
     private TextView tvServicio;
     private TextView tvEstado;
@@ -41,19 +42,9 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvIaEstado;
     private LinearLayout llChat;
     private SwitchCompat swAuto;
-    private BotState state;
+
     private SharedPreferences prefs;
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private String ultimoInforme = null;
-
-    private final Runnable refrescar = new Runnable() {
-        @Override
-        public void run() {
-            mostrarInforme(state.informe());
-            handler.postDelayed(this, 2000);
-        }
-    };
+    private MainViewModel viewModel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,10 +52,8 @@ public class MainActivity extends AppCompatActivity {
         if (getSupportActionBar() != null) getSupportActionBar().hide();
         setContentView(R.layout.activity_main);
 
-        state = new BotState(this);
         prefs = SecurePrefs.get(this);
 
-        salida = findViewById(R.id.salida);
         aviso = findViewById(R.id.aviso);
         tvServicio = findViewById(R.id.tv_servicio);
         tvEstado = findViewById(R.id.tv_estado);
@@ -73,10 +62,8 @@ public class MainActivity extends AppCompatActivity {
         tvIaEstado = findViewById(R.id.tv_ia_estado);
         llChat = findViewById(R.id.ll_chat);
         TextView tvFecha = findViewById(R.id.tv_fecha);
-        TextView detalles = findViewById(R.id.tv_detalles);
 
         Button actualizar = findViewById(R.id.btn_actualizar);
-        Button copiar = findViewById(R.id.btn_copiar);
         Button ajustes = findViewById(R.id.btn_ajustes);
         EditText etCfAccount = findViewById(R.id.et_cf_account);
         EditText etCfToken = findViewById(R.id.et_cf_token);
@@ -88,26 +75,19 @@ public class MainActivity extends AppCompatActivity {
         actualizarEstadoIa();
         agregarInterruptorAuto();
 
-        actualizar.setOnClickListener(v -> mostrarInforme(state.informe()));
+        // ViewModel + observación del estado
+        viewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        viewModel.getUiState().observe(this, this::render);
 
-        copiar.setOnClickListener(v -> {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("layla", state.informe()));
-                Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show();
-            }
-        });
+        // El botón "Actualizar" ya no hace falta (la UI se actualiza sola),
+        // pero lo dejamos como no-op para no romper el layout. En el Cambio 4
+        // lo quitamos del XML.
+        actualizar.setVisibility(View.GONE);
 
         View.OnClickListener abrirAjustes = v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         ajustes.setOnClickListener(abrirAjustes);
         aviso.setOnClickListener(abrirAjustes);
-
-        detalles.setOnClickListener(v -> {
-            boolean visible = salida.getVisibility() == View.VISIBLE;
-            salida.setVisibility(visible ? View.GONE : View.VISIBLE);
-            detalles.setText(visible ? "DETALLES TÉCNICOS  ▾" : "DETALLES TÉCNICOS  ▴");
-        });
 
         guardarKey.setOnClickListener(v -> {
             String cuenta = etCfAccount.getText().toString().trim();
@@ -160,17 +140,41 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        handler.post(refrescar);
         actualizarEstadoIa();
         if (swAuto != null) {
             swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
         }
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        handler.removeCallbacks(refrescar);
+    /**
+     * Pinta la pantalla a partir de un MainUiState.
+     * Se llama cada vez que el BotStatusStore publica un cambio.
+     */
+    private void render(MainUiState ui) {
+        if (ui == null) return;
+
+        boolean inactivo = !ui.serviceActive;
+        aviso.setVisibility(inactivo ? View.VISIBLE : View.GONE);
+        tvServicio.setText(inactivo ? "Servicio desconectado" : "Servicio conectado");
+        tvServicio.setTextColor(inactivo ? 0xFFC0392B : 0xFF1E8E5A);
+
+        tvEstado.setText(ui.estado.isEmpty() ? "—" : ui.estado);
+        tvUltimo.setText(ui.ultimoEntrante.isEmpty() ? "—" : ui.ultimoEntrante);
+
+        // Reconstruir burbujas del chat
+        llChat.removeAllViews();
+        if (ui.mensajes.isEmpty()) {
+            TextView vacio = new TextView(this);
+            vacio.setText("Sin mensajes visibles");
+            vacio.setTextColor(0xFF6B7785);
+            vacio.setTextSize(13);
+            llChat.addView(vacio);
+        } else {
+            for (Mensaje m : ui.mensajes) {
+                boolean mio = m.getAutor() == Mensaje.Autor.YO;
+                agregarBurbuja(m.getTexto(), mio);
+            }
+        }
     }
 
     private void agregarInterruptorAuto() {
@@ -197,62 +201,6 @@ public class MainActivity extends AppCompatActivity {
         boolean gem = !prefs.getString(SecurePrefs.K_GEMINI_KEY, "").isEmpty();
         tvIaEstado.setText("Cloudflare: " + (cf ? "guardado ✓" : "falta")
                 + "   ·   Gemini: " + (gem ? "guardado ✓" : "no (opcional)"));
-    }
-
-    private void mostrarInforme(String informe) {
-        if (informe == null) informe = "";
-        if (informe.equals(ultimoInforme)) return;
-        ultimoInforme = informe;
-
-        salida.setText(informe);
-
-        boolean inactivo = informe.contains("no está activo")
-                || informe.contains("Servicio desconectado");
-        aviso.setVisibility(inactivo ? View.VISIBLE : View.GONE);
-        tvServicio.setText(inactivo ? "Servicio desconectado" : "Servicio conectado");
-        tvServicio.setTextColor(inactivo ? 0xFFC0392B : 0xFF1E8E5A);
-
-        String estado = seccion(informe, "ESTADO:", "ÚLTIMO MENSAJE ENTRANTE:");
-        String ultimo = seccion(informe, "ÚLTIMO MENSAJE ENTRANTE:", "CONVERSACIÓN VISIBLE:");
-        String conversacion = seccion(informe, "CONVERSACIÓN VISIBLE:", "--- PANTALLA ---");
-
-        tvEstado.setText(estado.isEmpty() ? "—" : estado);
-        tvUltimo.setText(ultimo.isEmpty() ? "—" : ultimo);
-
-        llChat.removeAllViews();
-        boolean hayMensajes = false;
-        for (String linea : conversacion.split("\n")) {
-            linea = linea.trim();
-            if (linea.isEmpty()) continue;
-
-            String etiqueta = "";
-            String cuerpo = linea;
-            int dosPuntos = linea.indexOf(':');
-            if (dosPuntos >= 0 && dosPuntos <= 6) {
-                etiqueta = linea.substring(0, dosPuntos).trim().toUpperCase(Locale.ROOT);
-                cuerpo = linea.substring(dosPuntos + 1).trim();
-            }
-            if (cuerpo.isEmpty()) continue;
-
-            agregarBurbuja(cuerpo, etiqueta.equals("YO"));
-            hayMensajes = true;
-        }
-        if (!hayMensajes) {
-            TextView vacio = new TextView(this);
-            vacio.setText("Sin mensajes visibles");
-            vacio.setTextColor(0xFF6B7785);
-            vacio.setTextSize(13);
-            llChat.addView(vacio);
-        }
-    }
-
-    private String seccion(String texto, String inicio, String fin) {
-        int i = texto.indexOf(inicio);
-        if (i < 0) return "";
-        int desde = i + inicio.length();
-        int hasta = texto.indexOf(fin, desde);
-        if (hasta < 0) hasta = texto.length();
-        return texto.substring(desde, hasta).trim();
     }
 
     private void agregarBurbuja(String texto, boolean mio) {
