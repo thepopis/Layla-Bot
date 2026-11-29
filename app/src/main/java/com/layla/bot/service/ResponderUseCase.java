@@ -2,9 +2,9 @@ package com.layla.bot.service;
 
 import android.os.Handler;
 
-import com.layla.bot.accessibility.ChatWriter;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.domain.PromptBuilder;
+import com.layla.bot.domain.port.ChatGateway;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,17 +23,17 @@ public class ResponderUseCase {
 
     private final IaRepository ia;
     private final PromptBuilder promptBuilder;
-    private final ChatWriter chatWriter;
+    private final ChatGateway chat;
     private final Handler mainHandler;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     public ResponderUseCase(IaRepository ia,
                             PromptBuilder promptBuilder,
-                            ChatWriter chatWriter,
+                            ChatGateway chat,
                             Handler mainHandler) {
         this.ia = ia;
         this.promptBuilder = promptBuilder;
-        this.chatWriter = chatWriter;
+        this.chat = chat;
         this.mainHandler = mainHandler;
     }
 
@@ -86,7 +86,7 @@ public class ResponderUseCase {
                 cb.onResultado("En pausa: no se envió la respuesta.");
                 return;
             }
-            chatWriter.escribirYEnviar(texto,
+            chat.escribirYEnviar(texto,
                     resultado -> cb.onResultado("Respondió " + proveedor + ": " + resultado));
         });
     }
