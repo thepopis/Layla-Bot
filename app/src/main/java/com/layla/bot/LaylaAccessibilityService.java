@@ -16,9 +16,10 @@ import com.layla.bot.accessibility.Config;
 import com.layla.bot.accessibility.NodeUtils;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
+import com.layla.bot.domain.AutoResponder;
 import com.layla.bot.domain.ChatParser;
 import com.layla.bot.domain.PromptBuilder;
-import com.layla.bot.service.AutoResponderUseCase;
+import com.layla.bot.service.BotEngine;
 import com.layla.bot.service.BotState;
 import com.layla.bot.service.DatasetRecorder;
 import com.layla.bot.service.LecturaUseCase;
@@ -45,7 +46,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private LecturaUseCase lecturaUseCase;
     private ResponderUseCase responderUseCase;
     private DatasetRecorder datasetRecorder;
-    private AutoResponderUseCase autoResponderUseCase;
+    private BotEngine botEngine;
     private IaRepository iaRepository;
     private BubbleOverlay bubbleOverlay;
 
@@ -57,8 +58,8 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private final SharedPreferences.OnSharedPreferenceChangeListener alCambiarPrefs =
             (sp, clave) -> {
                 if (SecurePrefs.K_AUTO_ACTIVO.equals(clave)) {
-                    if (sp.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false) && autoResponderUseCase != null) {
-                        autoResponderUseCase.reset();
+                    if (sp.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false) && botEngine != null) {
+                        botEngine.reset();
                     }
                     actualizarBurbuja();
                 }
@@ -85,13 +86,13 @@ public class LaylaAccessibilityService extends AccessibilityService {
             responderUseCase = new ResponderUseCase(
                     iaRepository, new PromptBuilder(), chatWriter, handler);
             datasetRecorder = new DatasetRecorder(this);
-            autoResponderUseCase = new AutoResponderUseCase(
-                    chatReader, chatWriter, chatParser, responderUseCase,
+            botEngine = new BotEngine(
+                    new AutoResponder(chatParser), chatWriter, responderUseCase,
                     datasetRecorder, iaRepository);
 
             bubbleOverlay = new BubbleOverlay(this, prefs,
                 activo -> {
-                    if (activo && autoResponderUseCase != null) autoResponderUseCase.reset();
+                    if (activo && botEngine != null) botEngine.reset();
                     actualizarBurbuja();
                 },
                 error -> {
@@ -158,8 +159,8 @@ public class LaylaAccessibilityService extends AccessibilityService {
     }
 
     public static void reiniciarAutoResponder() {
-        if (instance != null && instance.autoResponderUseCase != null) {
-            instance.autoResponderUseCase.reset();
+        if (instance != null && instance.botEngine != null) {
+            instance.botEngine.reset();
         }
     }
 
@@ -196,13 +197,13 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
     private void intentarResponder(AccessibilityNodeInfo root, String conversacion) {
         if (!prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
-        if (autoResponderUseCase == null) return;
+        if (botEngine == null) return;
 
         String nombre = leerNombre(root);
         String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
         String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
 
-        autoResponderUseCase.procesar(conversacion, nombre, cuenta, token,
+        botEngine.procesar(conversacion, nombre, cuenta, token,
                 mensaje -> {
                     ultimaAccion = mensaje;
                     actualizarBurbuja();
@@ -234,8 +235,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private void actualizarBurbuja() {
         if (bubbleOverlay == null) return;
         boolean activo = prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
-        boolean esperando = autoResponderUseCase != null
-                && autoResponderUseCase.isEsperandoRespuesta();
+        boolean esperando = botEngine != null && botEngine.isEsperandoRespuesta();
         bubbleOverlay.actualizar(activo, esperando);
     }
 }
