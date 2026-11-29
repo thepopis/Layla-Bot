@@ -28,14 +28,26 @@ import com.layla.bot.ui.BubbleOverlay;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public class LaylaAccessibilityService extends AccessibilityService {
     private static final String TAG = "LaylaBot";
     private static final long MAX_ESPERA_MS = 3000;
 
     private static LaylaAccessibilityService instance;
+
+    /** Foto de lo que se leyó de la pantalla. Se crea en el hilo lector. */
+    private static final class Lectura {
+        boolean leido = false;
+        String diagnostico;   // motivo si no se pudo leer
+        String pantalla;
+        String conversacion;
+        String nombre = "";
+        String error;
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -50,6 +62,12 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private IaRepository iaRepository;
     private BubbleOverlay bubbleOverlay;
 
+    private ExecutorService lector;
+    private boolean destruido = false;
+
+    // Solo se tocan desde el hilo principal
+    private boolean leyendo = false;
+    private boolean lecturaPendiente = false;
     private long primerEventoPendiente = 0;
     private int eventos = 0;
     private int lecturas = 0;
@@ -72,6 +90,13 @@ public class LaylaAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         try {
             instance = this;
+            destruido = false;
+            leyendo = false;
+            lecturaPendiente = false;
+
+            if (lector != null) lector.shutdownNow();
+            lector = Executors.newSingleThreadExecutor();
+
             prefs = SecurePrefs.get(this);
             prefs.registerOnSharedPreferenceChangeListener(alCambiarPrefs);
 
@@ -127,6 +152,9 @@ public class LaylaAccessibilityService extends AccessibilityService {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        destruido = true;
+        handler.removeCallbacks(leer);
+        if (lector != null) lector.shutdownNow();
         if (bubbleOverlay != null) bubbleOverlay.quitar();
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(alCambiarPrefs);
         if (state != null) state.marcarServicioActivo(false);
@@ -164,42 +192,97 @@ public class LaylaAccessibilityService extends AccessibilityService {
         }
     }
 
+    // ---------------------------------------------------------------
+    // Lectura: el trabajo pesado va en el hilo lector, el resultado vuelve al principal
+    // ---------------------------------------------------------------
+
+    /** Se ejecuta en el hilo principal. Solo reparte el trabajo. */
     private void leerPantalla() {
         primerEventoPendiente = 0;
+        if (destruido || lector == null) return;
+
+        if (leyendo) {
+            lecturaPendiente = true;
+            return;
+        }
+        leyendo = true;
+
+        try {
+            lector.execute(() -> {
+                final Lectura resultado = leerEnSegundoPlano();
+                handler.post(() -> {
+                    leyendo = false;
+                    aplicarLectura(resultado);
+                    if (lecturaPendiente && !destruido) {
+                        lecturaPendiente = false;
+                        handler.removeCallbacks(leer);
+                        handler.postDelayed(leer, Config.DEBOUNCE_MS);
+                    }
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            leyendo = false;
+        }
+    }
+
+    /** Se ejecuta en el hilo lector. No toca estado, ni burbuja, ni UI. */
+    private Lectura leerEnSegundoPlano() {
+        Lectura r = new Lectura();
         AccessibilityNodeInfo root = null;
         try {
             root = getRootInActiveWindow();
             if (root == null) {
-                diagnostico("sin ventana activa");
-                return;
+                r.diagnostico = "sin ventana activa";
+                return r;
             }
             if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
-                diagnostico("la ventana activa no es Layla");
+                r.diagnostico = "la ventana activa no es Layla";
+                return r;
+            }
+            r.pantalla = chatReader.volcarPantalla(root);
+            r.conversacion = chatReader.leerConversacion(root);
+            r.nombre = chatReader.leerNombreUsuario(root);
+            r.leido = true;
+        } catch (Exception e) {
+            r.error = String.valueOf(e);
+        } finally {
+            NodeUtils.recycle(root);
+        }
+        return r;
+    }
+
+    /** Se ejecuta en el hilo principal. */
+    private void aplicarLectura(Lectura r) {
+        if (destruido || state == null) return;
+        try {
+            if (r.error != null) {
+                Log.e(TAG, "Error al leer: " + r.error);
+                state.setEstado("Error al leer: " + r.error);
+                return;
+            }
+            if (!r.leido) {
+                diagnostico(r.diagnostico);
                 return;
             }
 
             lecturas++;
-            state.setPantalla(chatReader.volcarPantalla(root));
-            String conversacion = chatReader.leerConversacion(root);
-            diagnostico(conversacion == null
+            state.setPantalla(r.pantalla);
+            diagnostico(r.conversacion == null
                     ? "lista de chat NO encontrada"
                     : "lista de chat encontrada");
-            lecturaUseCase.procesar(conversacion);
+            lecturaUseCase.procesar(r.conversacion);
 
-            intentarResponder(root, conversacion);
+            intentarResponder(r.nombre, r.conversacion);
         } catch (Exception e) {
-            Log.e(TAG, "Error al leer", e);
+            Log.e(TAG, "Error al aplicar lectura", e);
             state.setEstado("Error al leer: " + e);
-        } finally {
-            NodeUtils.recycle(root);
         }
     }
 
-    private void intentarResponder(AccessibilityNodeInfo root, String conversacion) {
+    private void intentarResponder(String nombre, String conversacion) {
         if (!prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
         if (botEngine == null) return;
 
-        String nombre = leerNombre(root);
         String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
         String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
 
@@ -209,18 +292,6 @@ public class LaylaAccessibilityService extends AccessibilityService {
                     actualizarBurbuja();
                     diagnostico("auto");
                 });
-    }
-
-    private String leerNombre(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> nodos =
-                root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/tv_nickname");
-        if (nodos == null || nodos.isEmpty()) return "";
-        try {
-            CharSequence t = nodos.get(0).getText();
-            return t != null ? t.toString().trim() : "";
-        } finally {
-            NodeUtils.recycleAll(nodos);
-        }
     }
 
     private void diagnostico(String detalle) {
