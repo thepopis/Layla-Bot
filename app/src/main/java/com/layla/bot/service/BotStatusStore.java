@@ -3,12 +3,13 @@ package com.layla.bot.service;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.layla.bot.domain.BotStatus;
+
 /**
  * "Sitio donde vive la foto del estado" y donde todos miran.
  *
  * Es un singleton de proceso: hay uno solo en toda la app.
- * - El servicio escribe con {@link #actualizar(BotStatus.Builder)} o
- *   {@link #mutar(Mutador)}.
+ * - El servicio escribe con {@link #mutar(Mutador)}.
  * - La pantalla se suscribe con {@link #observar()} y recibe la foto
  *   cada vez que cambia.
  *
@@ -37,22 +38,11 @@ public final class BotStatusStore {
         return s != null ? s : BotStatus.vacio();
     }
 
-    /**
-     * Aplica un cambio a la foto actual y publica la nueva.
-     * Ejemplo:
-     *   store.mutar(b -> b.estado("Servicio conectado"));
-     */
+    /** Aplica un cambio a la foto actual y publica la nueva. */
     public void mutar(Mutador mutador) {
         BotStatus actual = actual();
         BotStatus.Builder b = actual.toBuilder();
         mutador.aplicar(b);
-        publicar(b.build());
-    }
-
-    /** Atajo: actualiza el builder directamente. */
-    public void actualizar(Actualizador actualizador) {
-        BotStatus.Builder b = actual().toBuilder();
-        actualizador.actualizar(b);
         publicar(b.build());
     }
 
@@ -62,19 +52,10 @@ public final class BotStatusStore {
     }
 
     private void publicar(BotStatus nueva) {
-        // setValue debe llamarse en el hilo principal si hay observers;
-        // postValue funciona desde cualquier hilo. Usamos postValue siempre
-        // para simplificar y evitar crashes.
         live.postValue(nueva);
     }
 
-    /** Interfaz para mutar la foto con un lambda. */
     public interface Mutador {
         void aplicar(BotStatus.Builder builder);
-    }
-
-    /** Interfaz alternativa (mismo propósito, nombre más claro en algunos sitios). */
-    public interface Actualizador {
-        void actualizar(BotStatus.Builder builder);
     }
 }
