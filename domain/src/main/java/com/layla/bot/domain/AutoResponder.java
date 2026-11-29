@@ -11,12 +11,16 @@ import java.util.List;
 public class AutoResponder {
 
     public static final long INTERVALO_APERTURA_MS = 60000;
+    /** Tiempo que se espera a que EL responda antes de buscar otro chat. */
     public static final long ESPERA_RESPUESTA_MS = 15000;
+    /** Cada cuánto se reintenta pulsar "siguiente chat" cuando EL no responde. */
+    public static final long REINTENTO_SALTO_MS = 5000;
 
     private final ChatParser chatParser;
 
     private volatile boolean esperandoRespuesta = false;
     private volatile long inicioEspera = 0;
+    private volatile long ultimoSaltoMs = 0;
     private volatile String ultimaClave = null;
     private volatile String ultimoMensajeRespondido = null;
 
@@ -40,6 +44,7 @@ public class AutoResponder {
             ultimaClave = null;
             ultimoMensajeRespondido = null;
             esperandoRespuesta = false;
+            ultimoSaltoMs = 0;
             aviso = "Nuevo chat detectado: " + chatId;
         }
 
@@ -53,15 +58,24 @@ public class AutoResponder {
 
             if (respondio) {
                 esperandoRespuesta = false;
+                ultimoSaltoMs = 0;
                 aviso = "El usuario respondió. Procesando...";
-            } else if (ahoraMs - inicioEspera > ESPERA_RESPUESTA_MS) {
-                esperandoRespuesta = false;
-                return Decision.saltar(
-                        "Sin respuesta en 15s. Saltando al siguiente chat...", aviso);
             } else {
-                long restante = ESPERA_RESPUESTA_MS - (ahoraMs - inicioEspera);
+                long espera = ahoraMs - inicioEspera;
+                if (espera <= ESPERA_RESPUESTA_MS) {
+                    long restante = ESPERA_RESPUESTA_MS - espera;
+                    return Decision.esperar(
+                            "Esperando respuesta... " + (restante / 1000) + "s", aviso);
+                }
+                // Pasaron 15s: se sigue esperando, pero se busca otro chat con mensajes nuevos
+                if (ahoraMs - ultimoSaltoMs >= REINTENTO_SALTO_MS) {
+                    ultimoSaltoMs = ahoraMs;
+                    return Decision.saltar(
+                            "Sin respuesta en 15s. Buscando otro chat con mensajes nuevos...",
+                            aviso);
+                }
                 return Decision.esperar(
-                        "Esperando respuesta... " + (restante / 1000) + "s", aviso);
+                        "Sin respuesta. Esperando a que alguien escriba...", aviso);
             }
         }
 
@@ -69,7 +83,7 @@ public class AutoResponder {
         if (ultimo == null || !ultimo.esEntrante()) {
             if (aperturaEnviadaParaChatActual) {
                 return Decision.nada(
-                        "Apertura ya enviada en este chat. Esperando al usuario...", aviso);
+                        "Ya escribí en este chat. Esperando al usuario...", aviso);
             }
             if (ahoraMs - ultimaAperturaMs < INTERVALO_APERTURA_MS) {
                 return Decision.esperar("Esperando antes de otra apertura...", aviso);
@@ -98,6 +112,9 @@ public class AutoResponder {
     public void registrarEnvioTerminado(long ahoraMs) {
         esperandoRespuesta = true;
         inicioEspera = ahoraMs;
+        ultimoSaltoMs = 0;
+        // Si ya escribimos algo en este chat, no se manda otra apertura
+        aperturaEnviadaParaChatActual = true;
     }
 
     public boolean isEsperandoRespuesta() {
@@ -107,6 +124,7 @@ public class AutoResponder {
     public void reset() {
         esperandoRespuesta = false;
         inicioEspera = 0;
+        ultimoSaltoMs = 0;
         ultimaClave = null;
         ultimoMensajeRespondido = null;
         chatActual = null;
