@@ -266,19 +266,7 @@
                     android:maxLines="1"
                     android:textSize="14sp"/>
 
-                <EditText
-                    android:id="@+id/et_api_key"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:autofillHints="password"
-                    android:hint="Gemini API Key (opcional)"
-                    android:inputType="textPassword"
-                    android:importantForAutofill="yes"
-                    android:maxLines="1"
-                    android:textSize="14sp"/>
-
-                <LinearLayout
+              <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
