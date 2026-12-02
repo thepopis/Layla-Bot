@@ -1,27 +1,19 @@
 package com.layla.bot.domain;
 
 import com.layla.bot.domain.model.Mensaje;
-
 import java.util.List;
 
-/**
- * Máquina de estados pura: recibe la conversación (o el tipo de pantalla)
- * y la hora, y devuelve una Decision. No usa Android, ni red, ni :app.
- */
 public class AutoResponder {
-
     public static final long INTERVALO_APERTURA_MS = 60000;
     public static final long ESPERA_RESPUESTA_MS = 15000;
     public static final long REINTENTO_SALTO_MS = 5000;
 
     private final ChatParser chatParser;
-
     private volatile boolean esperandoRespuesta = false;
     private volatile long inicioEspera = 0;
     private volatile long ultimoSaltoMs = 0;
     private volatile String ultimaClave = null;
     private volatile String ultimoMensajeRespondido = null;
-
     private volatile String chatActual = null;
     private volatile long ultimaAperturaMs = 0;
     private volatile boolean aperturaEnviadaParaChatActual = false;
@@ -38,13 +30,9 @@ public class AutoResponder {
         this.chatParser = chatParser;
     }
 
-    // ================================================================
-    // Decisión con chat abierto
-    // ================================================================
     public Decision decidir(String conversacion, String nombreUsuario, long ahoraMs) {
         if (conversacion == null) conversacion = "";
         String aviso = null;
-
         String chatId = nombreUsuario != null ? nombreUsuario : "";
         if (!chatId.equals(chatActual)) {
             chatActual = chatId;
@@ -62,11 +50,9 @@ public class AutoResponder {
         List<Mensaje> mensajes = chatParser.parsear(conversacion);
         Mensaje ultimo = mensajes.isEmpty() ? null : mensajes.get(mensajes.size() - 1);
 
-        // ---- 1. Esperando respuesta ----
         if (esperandoRespuesta) {
             boolean respondio = ultimo != null && ultimo.esEntrante()
                     && !ultimo.getTexto().equals(ultimoMensajeRespondido);
-
             if (respondio) {
                 esperandoRespuesta = false;
                 ultimoSaltoMs = 0;
@@ -74,95 +60,71 @@ public class AutoResponder {
             } else {
                 long espera = ahoraMs - inicioEspera;
                 if (espera <= ESPERA_RESPUESTA_MS) {
-                    long restante = ESPERA_RESPUESTA_MS - espera;
-                    return Decision.esperar(
-                            "Esperando respuesta... " + (restante / 1000) + "s", aviso);
+                    return Decision.esperar("Esperando respuesta... " + ((ESPERA_RESPUESTA_MS - espera) / 1000) + "s", aviso);
                 }
                 if (ahoraMs - ultimoSaltoMs >= REINTENTO_SALTO_MS) {
                     ultimoSaltoMs = ahoraMs;
-                    return Decision.saltar(
-                            "Sin respuesta en 15s. Buscando otro chat...", aviso);
+                    return Decision.saltar("Sin respuesta. Buscando otro chat...", aviso);
                 }
-                return Decision.esperar(
-                        "Sin respuesta. Esperando a que alguien escriba...", aviso);
+                return Decision.esperar("Sin respuesta. Esperando...", aviso);
             }
         }
 
-        // ---- 2. Sin mensajes o último es mío → apertura proactiva ----
         if (ultimo == null || !ultimo.esEntrante()) {
-            if (aperturaEnviadaParaChatActual) {
-                return Decision.nada(
-                        "Ya escribí en este chat. Esperando al usuario...", aviso);
-            }
-            if (ahoraMs - ultimaAperturaMs < INTERVALO_APERTURA_MS) {
-                return Decision.esperar("Esperando antes de otra apertura...", aviso);
-            }
+            if (aperturaEnviadaParaChatActual) return Decision.nada("Ya escribí. Esperando...", aviso);
+            if (ahoraMs - ultimaAperturaMs < INTERVALO_APERTURA_MS) return Decision.esperar("Esperando apertura...", aviso);
             aperturaEnviadaParaChatActual = true;
             ultimaAperturaMs = ahoraMs;
-            return Decision.abrir("Generando mensaje de apertura...", aviso);
+            return Decision.abrir("Generando apertura...", aviso);
         }
 
-        // ---- 3. Último es de ELLOS → responder ----
         String clave = mensajes.size() + "|" + ultimo.getTexto();
-        if (clave.equals(ultimaClave)) {
-            return Decision.nada("Ya respondí a este mensaje.", aviso);
-        }
+        if (clave.equals(ultimaClave)) return Decision.nada("Ya respondí.", aviso);
         ultimaClave = clave;
         ultimoMensajeRespondido = ultimo.getTexto();
-        return Decision.responder(
-                "Generando respuesta para: " + ultimo.getTexto(),
-                aviso,
-                ultimo.getTexto());
+        return Decision.responder("Generando respuesta...", aviso, ultimo.getTexto());
     }
 
-    // ================================================================
-    // Decisión SIN chat abierto (bandeja mensajes / bandeja manitos)
-    // ================================================================
     public Decision decidirPorPantalla(PantallaTipo tipo, boolean hayBotonSiguiente, long ahoraMs) {
-
-        // ---- En manitos → gestionar ronda con cooldown ----
+        // --- BANDEJA DE MANITOS ---
         if (tipo == PantallaTipo.BANDEJA_MANITOS) {
             enManitos = true;
             primerTickAgotadoMs = 0;
-
+            
             if (rondaManitosEnCurso) {
-                return Decision.esperar("ronda manitos en curso", null);
+                return Decision.esperar("ronda en curso", null);
             }
-            if (ahoraMs - ultimaRondaManitosMs < TiemposBot.COOLDOWN_RONDA_MANITOS_MS) {
-                if (ahoraMs - ultimaRondaManitosMs > TiemposBot.ESPERA_DESPUES_DE_RONDA_MS
-                        && ahoraMs - ultimoRetornoMensajesMs > TiemposBot.COOLDOWN_NAV_MANITOS_MS) {
-                    ultimoRetornoMensajesMs = ahoraMs;
-                    return Decision.volverAMensajes("volviendo a mensajes", null);
-                }
-                return Decision.esperar("manitos, esperando respuestas", null);
+            // Si acaba de llegar, lanzar la ronda inmediatamente
+            if (ahoraMs - ultimaRondaManitosMs > TiemposBot.COOLDOWN_RONDA_MANITOS_MS) {
+                ultimaRondaManitosMs = ahoraMs;
+                return Decision.lanzarRondaManitos("lanzando ronda manitos", null);
             }
-            ultimaRondaManitosMs = ahoraMs;
-            return Decision.irAManitos("lanzando ronda manitos", null);
+            // Si ya pasó la ronda, esperar un poco y volver
+            if (ahoraMs - ultimaRondaManitosMs > TiemposBot.ESPERA_DESPUES_DE_RONDA_MS) {
+                ultimoRetornoMensajesMs = ahoraMs;
+                return Decision.volverAMensajes("volviendo a mensajes", null);
+            }
+            return Decision.esperar("esperando respuestas en manitos", null);
         }
 
-        // ---- En bandeja de mensajes ----
+        // --- BANDEJA DE MENSAJES ---
         if (tipo == PantallaTipo.BANDEJA_MENSAJES) {
             if (hayBotonSiguiente) {
                 enManitos = false;
                 primerTickAgotadoMs = 0;
-                return Decision.nada("mensajes con siguiente disponible", null);
+                return Decision.nada("mensajes con pendientes", null);
             }
-
             if (!enManitos) {
                 if (primerTickAgotadoMs == 0) {
                     primerTickAgotadoMs = ahoraMs;
-                    return Decision.esperar("bandeja agotada, confirmando", null);
+                    return Decision.esperar("bandeja agotada, confirmando...", null);
                 }
                 if (ahoraMs - primerTickAgotadoMs < TiemposBot.ESPERA_ANTES_DE_MANITOS_MS) {
-                    return Decision.esperar("confirmando agotada", null);
-                }
-                if (ahoraMs - ultimaNavegacionManitosMs < TiemposBot.COOLDOWN_NAV_MANITOS_MS) {
-                    return Decision.esperar("cooldown nav", null);
+                    return Decision.esperar("confirmando agotada...", null);
                 }
                 ultimaNavegacionManitosMs = ahoraMs;
                 return Decision.irAManitos("navegando a manitos", null);
             }
-
             enManitos = false;
             primerTickAgotadoMs = 0;
             return Decision.nada("de vuelta en mensajes", null);
@@ -183,13 +145,8 @@ public class AutoResponder {
         ultimaRondaManitosMs = System.currentTimeMillis();
     }
 
-    public void setRondaManitosEnCurso(boolean v) {
-        this.rondaManitosEnCurso = v;
-    }
-
-    public boolean isEsperandoRespuesta() {
-        return esperandoRespuesta;
-    }
+    public void setRondaManitosEnCurso(boolean v) { this.rondaManitosEnCurso = v; }
+    public boolean isEsperandoRespuesta() { return esperandoRespuesta; }
 
     public void reset() {
         esperandoRespuesta = false;
@@ -200,7 +157,6 @@ public class AutoResponder {
         chatActual = null;
         ultimaAperturaMs = 0;
         aperturaEnviadaParaChatActual = false;
-
         primerTickAgotadoMs = 0;
         ultimaNavegacionManitosMs = 0;
         ultimaRondaManitosMs = 0;
