@@ -11,8 +11,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.List;
 
 /**
- * Navegación y ronda de manitos. Encapsula los taps a tabs inferiores
- * y la ejecución de ManitosRonda.
+ * Navegación y ejecución de la ronda de manitos.
+ * Encapsula: tocar tabs inferiores y lanzar ManitosRonda.
  */
 public class ManitosController {
 
@@ -30,12 +30,12 @@ public class ManitosController {
         this.handler = handler;
     }
 
-    /** Pulsa el tab inferior índice 0 (casita = descubrir/manitos). */
+    /** Pulsa el tab inferior de descubrir/manitos (índice 0 = casita). */
     public void irATabDescubrir(Callback cb) {
         tocarTab(Config.INDICE_TAB_DESCUBRIR, cb);
     }
 
-    /** Pulsa el tab inferior índice 3 (mensajes). */
+    /** Pulsa el tab inferior de mensajes (índice 3). */
     public void irATabMensajes(Callback cb) {
         tocarTab(Config.INDICE_TAB_MENSAJES, cb);
     }
@@ -60,14 +60,19 @@ public class ManitosController {
 
                 List<AccessibilityNodeInfo> conts = root.findAccessibilityNodeInfosByViewId(
                         Config.LAYLA_PKG + ":id/" + Config.ID_BOTTOM_NAV_CONTAINER);
-                if (conts == null || conts.isEmpty()) { cb.onTerminado("sin barra"); return; }
-                AccessibilityNodeInfo cont = conts.get(0);
-                if (cont == null || cont.getChildCount() <= indice) {
-                    cb.onTerminado("sin tab " + indice);
+                if (conts == null || conts.isEmpty()) {
+                    NodeUtils.recycleAll(conts);
+                    cb.onTerminado("sin barra");
                     return;
                 }
-                AccessibilityNodeInfo tab = cont.getChild(indice);
+                AccessibilityNodeInfo cont = conts.get(0);
+                AccessibilityNodeInfo tab = null;
                 try {
+                    if (cont == null || cont.getChildCount() <= indice) {
+                        cb.onTerminado("sin tab " + indice);
+                        return;
+                    }
+                    tab = cont.getChild(indice);
                     if (tab == null) { cb.onTerminado("tab null"); return; }
                     boolean ok;
                     if (tab.isClickable()
@@ -81,9 +86,9 @@ public class ManitosController {
                     cb.onTerminado(ok ? "tab " + indice + " OK" : "tab " + indice + " falló");
                 } finally {
                     NodeUtils.recycle(tab);
+                    NodeUtils.recycleAll(conts);
                 }
             } finally {
-                NodeUtils.recycleAll(null);
                 NodeUtils.recycle(root);
             }
         });
