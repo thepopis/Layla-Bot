@@ -1,14 +1,12 @@
 package com.layla.bot.domain;
 
-import com.layla.bot.accessibility.Config;
-import com.layla.bot.accessibility.PantallaLector.PantallaTipo;
 import com.layla.bot.domain.model.Mensaje;
 
 import java.util.List;
 
 /**
  * Máquina de estados pura: recibe la conversación (o el tipo de pantalla)
- * y la hora, y devuelve una Decision. No usa Android, ni red, ni escribe.
+ * y la hora, y devuelve una Decision. No usa Android, ni red, ni :app.
  */
 public class AutoResponder {
 
@@ -41,7 +39,7 @@ public class AutoResponder {
     }
 
     // ================================================================
-    // Decisión con chat abierto (la que ya tenías)
+    // Decisión con chat abierto
     // ================================================================
     public Decision decidir(String conversacion, String nombreUsuario, long ahoraMs) {
         if (conversacion == null) conversacion = "";
@@ -56,7 +54,6 @@ public class AutoResponder {
             ultimoMensajeRespondido = null;
             esperandoRespuesta = false;
             ultimoSaltoMs = 0;
-            // Al entrar a un chat se resetea el estado de manitos
             enManitos = false;
             primerTickAgotadoMs = 0;
             aviso = "Nuevo chat detectado: " + chatId;
@@ -131,10 +128,9 @@ public class AutoResponder {
             if (rondaManitosEnCurso) {
                 return Decision.esperar("ronda manitos en curso", null);
             }
-            if (ahoraMs - ultimaRondaManitosMs < Config.COOLDOWN_RONDA_MANITOS_MS) {
-                // Esperando respuestas. Si ya pasó tiempo suficiente, volver.
-                if (ahoraMs - ultimaRondaManitosMs > Config.ESPERA_DESPUES_DE_RONDA_MS
-                        && ahoraMs - ultimoRetornoMensajesMs > Config.COOLDOWN_NAV_MANITOS_MS) {
+            if (ahoraMs - ultimaRondaManitosMs < TiemposBot.COOLDOWN_RONDA_MANITOS_MS) {
+                if (ahoraMs - ultimaRondaManitosMs > TiemposBot.ESPERA_DESPUES_DE_RONDA_MS
+                        && ahoraMs - ultimoRetornoMensajesMs > TiemposBot.COOLDOWN_NAV_MANITOS_MS) {
                     ultimoRetornoMensajesMs = ahoraMs;
                     return Decision.volverAMensajes("volviendo a mensajes", null);
                 }
@@ -146,36 +142,32 @@ public class AutoResponder {
 
         // ---- En bandeja de mensajes ----
         if (tipo == PantallaTipo.BANDEJA_MENSAJES) {
-            // Si hay siguiente chat, no hacemos nada aquí (el chat se procesa en decidir())
             if (hayBotonSiguiente) {
                 enManitos = false;
                 primerTickAgotadoMs = 0;
                 return Decision.nada("mensajes con siguiente disponible", null);
             }
 
-            // Sin siguiente → evaluar agotamiento
             if (!enManitos) {
                 if (primerTickAgotadoMs == 0) {
                     primerTickAgotadoMs = ahoraMs;
                     return Decision.esperar("bandeja agotada, confirmando", null);
                 }
-                if (ahoraMs - primerTickAgotadoMs < Config.ESPERA_ANTES_DE_MANITOS_MS) {
+                if (ahoraMs - primerTickAgotadoMs < TiemposBot.ESPERA_ANTES_DE_MANITOS_MS) {
                     return Decision.esperar("confirmando agotada", null);
                 }
-                if (ahoraMs - ultimaNavegacionManitosMs < Config.COOLDOWN_NAV_MANITOS_MS) {
+                if (ahoraMs - ultimaNavegacionManitosMs < TiemposBot.COOLDOWN_NAV_MANITOS_MS) {
                     return Decision.esperar("cooldown nav", null);
                 }
                 ultimaNavegacionManitosMs = ahoraMs;
                 return Decision.irAManitos("navegando a manitos", null);
             }
 
-            // Estábamos en manitos y volvimos a mensajes
             enManitos = false;
             primerTickAgotadoMs = 0;
             return Decision.nada("de vuelta en mensajes", null);
         }
 
-        // Desconocida: no tocar nada
         return Decision.nada("pantalla desconocida", null);
     }
 
