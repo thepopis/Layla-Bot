@@ -16,6 +16,7 @@ import com.layla.bot.accessibility.Config;
 import com.layla.bot.accessibility.DetectorCarteles;
 import com.layla.bot.accessibility.ManitosRonda;
 import com.layla.bot.accessibility.NodeUtils;
+import com.layla.bot.accessibility.TreeDumper;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.ChatParser;
@@ -28,6 +29,9 @@ import com.layla.bot.service.LecturaUseCase;
 import com.layla.bot.service.ResponderUseCase;
 import com.layla.bot.ui.BubbleOverlay;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -36,12 +40,6 @@ import java.util.Locale;
 public class LaylaAccessibilityService extends AccessibilityService {
     private static final String TAG = "LaylaBot";
     private static final long TICK_MS = 2000;
-    private static final long ESPERA_TRAS_RESPONDER_MS = 5000;
-    private static final long ESPERA_TRAS_SIGUIENTE_MS = 4000;
-    private static final long COOLDOWN_MINIMO_RONDA_MS = 30000;
-    private static final long TIMEOUT_RESPUESTA_MS = 90000;
-    private static final long TIMEOUT_MINIMO_RONDA_MS = 120000;
-    private static final int MAX_FALLOS_LECTURA = 3;
 
     private static LaylaAccessibilityService instance;
 
@@ -75,17 +73,6 @@ public class LaylaAccessibilityService extends AccessibilityService {
     // Espera activa tras responder (para no spamear)
     private long ultimaRespuestaMs = 0;
 
-    // Control del bucle y de las tareas asíncronas
-    private boolean servicioConectado = false;
-    private boolean autoAnterior = false;
-    private boolean respuestaEnCurso = false;
-    private long inicioRespuestaMs = 0;
-    private volatile int respuestaId = 0; // invalida generaciones viejas
-    private long inicioRondaMs = 0;
-    private int rondaId = 0;              // invalida rondas viejas
-    private long ultimoSiguienteMs = 0;
-    private int fallosLectura = 0;
-
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -94,11 +81,12 @@ public class LaylaAccessibilityService extends AccessibilityService {
             } catch (Exception e) {
                 Log.e(TAG, "Error en tick", e);
             } finally {
-                // El bucle sigue aunque auto esté apagado: así detecta la activación
-                // aunque el listener de preferencias no llegue a dispararse.
-                if (servicioConectado) {
-                    handler.removeCallbacks(this);
-                    handler.postDelayed(this, TICK_MS);
+                if (prefs != null) {
+                    boolean auto = prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
+                    boolean espia = prefs.getBoolean(Config.K_MODO_ESPIA, false);
+                    if (auto || espia) {
+                        handler.postDelayed(this, TICK_MS);
+                    }
                 }
             }
         }
@@ -107,8 +95,21 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private final SharedPreferences.OnSharedPreferenceChangeListener alCambiarPrefs =
             (sp, clave) -> {
                 if (SecurePrefs.K_AUTO_ACTIVO.equals(clave)) {
-                    arrancarTick(); // aplica el cambio de inmediato (on u off)
+                    boolean activo = sp.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
+                    if (activo) {
+                        arrancarTick();
+                    } else {
+                        pararTick();
+                    }
                     actualizarBurbuja();
+                } else if (Config.K_MODO_ESPIA.equals(clave)) {
+                    boolean espia = sp.getBoolean(Config.K_MODO_ESPIA, false);
+                    if (espia) {
+                        arrancarTick();
+                    } else {
+                        boolean auto = sp.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
+                        if (!auto) pararTick();
+                    }
                 }
             };
 
@@ -137,7 +138,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
             bubbleOverlay = new BubbleOverlay(this, prefs,
                 activo -> {
-                    arrancarTick();
+                    if (activo) arrancarTick(); else pararTick();
                     actualizarBurbuja();
                 },
                 error -> {
@@ -157,8 +158,10 @@ public class LaylaAccessibilityService extends AccessibilityService {
                 if (bubbleOverlay != null) bubbleOverlay.crear();
             }, 500);
 
-            servicioConectado = true;
-            arrancarTick();
+            if (prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)
+                    || prefs.getBoolean(Config.K_MODO_ESPIA, false)) {
+                arrancarTick();
+            }
 
             Log.d(TAG, "onServiceConnected completado");
         } catch (Exception e) {
@@ -170,21 +173,15 @@ public class LaylaAccessibilityService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
-        servicioConectado = false;
-        respuestaId++;
-        rondaId++;
-        handler.removeCallbacksAndMessages(null);
         if (bubbleOverlay != null) bubbleOverlay.quitar();
+        pararTick();
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
         super.onDestroy();
-        servicioConectado = false;
-        respuestaId++;
-        rondaId++;
-        handler.removeCallbacksAndMessages(null);
+        pararTick();
         if (bubbleOverlay != null) bubbleOverlay.quitar();
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(alCambiarPrefs);
         if (store != null) store.mutar(b -> b.serviceActive(false).estado("Servicio desconectado."));
@@ -216,44 +213,29 @@ public class LaylaAccessibilityService extends AccessibilityService {
         handler.post(tick);
     }
 
-    private boolean autoActivo() {
-        return prefs != null && prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
-    }
-
-    private void reiniciarEstado() {
-        respuestaId++;
-        respuestaEnCurso = false;
-        ultimaClaveRespondida = null;
-        ultimoMensajeRespondido = null;
-        chatActual = null;
-        ultimaRespuestaMs = 0;
-        ultimoSiguienteMs = 0;
-        fallosLectura = 0;
-        // rondaManitosEnCurso no se toca: la ronda en marcha termina o vence sola
+    private void pararTick() {
+        handler.removeCallbacks(tick);
     }
 
     private void ejecutarTick() {
-        boolean activo = autoActivo();
-        if (activo != autoAnterior) {
-            autoAnterior = activo;
-            reiniciarEstado();
-            diagnostico(activo ? "auto activado" : "auto desactivado");
-            actualizarBurbuja();
+        // ---- MODO ESPÍA: solo volcar, nunca actuar ----
+        if (prefs.getBoolean(Config.K_MODO_ESPIA, false)) {
+            AccessibilityNodeInfo rootEspia = getRootInActiveWindow();
+            if (rootEspia != null) {
+                try {
+                    String dump = TreeDumper.dump(rootEspia);
+                    guardarDumpEnArchivo(dump);
+                    diagnostico("espía · volcado guardado (" + dump.length() + " chars)");
+                } finally {
+                    NodeUtils.recycle(rootEspia);
+                }
+            } else {
+                diagnostico("espía · sin ventana activa");
+            }
+            return;
         }
-        if (!activo) return;
 
-        long ahora = System.currentTimeMillis();
-
-        // Mientras corre la ronda, el tick no toca la pantalla
-        if (rondaManitosEnCurso) {
-            long timeoutRonda = Math.max(TIMEOUT_MINIMO_RONDA_MS,
-                    2L * Config.MANITOS_POR_RONDA * Config.ESPERA_ENTRE_MANITOS_MS + 60000L);
-            if (ahora - inicioRondaMs < timeoutRonda) return;
-            rondaId++;
-            rondaManitosEnCurso = false;
-            ultimoIntentoManitosMs = ahora;
-            diagnostico("ronda manitos sin respuesta, se libera");
-        }
+        if (!prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
@@ -272,7 +254,7 @@ public class LaylaAccessibilityService extends AccessibilityService {
             DetectorCarteles.Resultado cartel = detectorCarteles.detectar(root);
             if (cartel.tipo == DetectorCarteles.Tipo.SIN_MONEDAS) {
                 diagnostico("sin monedas detectado");
-                return; // no hacer nada, esperar
+                return;
             }
             if (cartel.tipo == DetectorCarteles.Tipo.ERROR_RED) {
                 diagnostico("error de red detectado");
@@ -282,35 +264,22 @@ public class LaylaAccessibilityService extends AccessibilityService {
                 if (cartel.nodoCerrar != null) {
                     cartel.nodoCerrar.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 }
-                // seguir
             }
-
-            // Mientras se genera/escribe una respuesta no se cambia de pantalla
-            if (respuestaEnCurso) {
-                if (ahora - inicioRespuestaMs < TIMEOUT_RESPUESTA_MS) return;
-                respuestaId++;
-                respuestaEnCurso = false;
-                ultimaClaveRespondida = null;
-                ultimoMensajeRespondido = null;
-                diagnostico("la respuesta no terminó a tiempo, se reintentará");
-            }
-
-            // Dar tiempo a que cambie la pantalla tras pulsar "siguiente"
-            if (ahora - ultimoSiguienteMs < ESPERA_TRAS_SIGUIENTE_MS) return;
 
             // 2) ¿Hay chat abierto?
             String conversacion = chatReader.leerConversacion(root);
             String nombre = leerNombre(root);
 
             if (conversacion != null && !conversacion.isEmpty()) {
-                // Estamos en un chat
                 lecturas++;
                 lecturaUseCase.procesar(conversacion);
                 procesarChatAbierto(root, conversacion, nombre);
             } else {
-                // No se leyó conversación: puede ser lista/"Nuevo" o un fallo puntual
-                if (!falloLecturaConfirmado()) return;
-                siguienteChatOManitos(root, "sin conversación legible");
+                if (hayBotonSiguienteChat(root)) {
+                    diagnostico("fuera de chat con ll_next_unread disponible");
+                } else {
+                    intentarRondaManitos(root, "fuera de chat, sin ll_next_unread");
+                }
             }
         } finally {
             NodeUtils.recycle(root);
@@ -320,12 +289,11 @@ public class LaylaAccessibilityService extends AccessibilityService {
     private void procesarChatAbierto(AccessibilityNodeInfo root, String conversacion, String nombre) {
         List<Mensaje> mensajes = chatParser.parsear(conversacion);
         if (mensajes.isEmpty()) {
-            // Chat vacío o sin mensajes legibles
-            if (!falloLecturaConfirmado()) return;
-            siguienteChatOManitos(root, "chat sin mensajes");
+            if (!hayBotonSiguienteChat(root)) {
+                intentarRondaManitos(root, "chat sin mensajes");
+            }
             return;
         }
-        fallosLectura = 0;
 
         String chatId = nombre != null ? nombre : "";
         if (!chatId.equals(chatActual)) {
@@ -337,60 +305,48 @@ public class LaylaAccessibilityService extends AccessibilityService {
         Mensaje ultimo = mensajes.get(mensajes.size() - 1);
         boolean ultimoEsEntrante = ultimo.esEntrante();
 
-        // Acaba de responder: esperar a que el mensaje propio aparezca en pantalla
-        if (System.currentTimeMillis() - ultimaRespuestaMs < ESPERA_TRAS_RESPONDER_MS) {
-            return;
-        }
-
         if (ultimoEsEntrante) {
-            String clave = claveDe(mensajes);
-            if (clave.equals(ultimaClaveRespondida)) {
-                // Ya respondimos a este mensaje. Ver si hay siguiente chat o manitos.
-                siguienteChatOManitos(root, "ya respondido");
-                return;
-            }
             if (!cooldown.puedeEscribir(nombre)) {
                 diagnostico("cooldown activo: " + nombre);
-                // cooldown: saltar al siguiente chat si lo hay
-                siguienteChatOManitos(root, "cooldown");
+                if (hayBotonSiguienteChat(root)) pulsarSiguienteChat();
+                else intentarRondaManitos(root, "cooldown sin pendientes");
                 return;
             }
-            String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
-            String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-            if (cuenta.isEmpty() || token.isEmpty()) {
-                // No marcar la clave: se responderá cuando se guarden las claves
-                diagnostico("faltan claves de Cloudflare");
+            String clave = mensajes.size() + "|" + ultimo.getTexto();
+            if (clave.equals(ultimaClaveRespondida)) {
+                if (System.currentTimeMillis() - ultimaRespuestaMs < 5000) {
+                    return;
+                }
+                if (hayBotonSiguienteChat(root)) pulsarSiguienteChat();
+                else intentarRondaManitos(root, "ya respondido, sin pendientes");
                 return;
             }
             ultimaClaveRespondida = clave;
             ultimoMensajeRespondido = ultimo.getTexto();
-            diagnostico("generando respuesta para: " + ultimo.getTexto());
-            int miId = iniciarRespuesta();
-            try {
-                responderUseCase.responder(cuenta, token, nombre, conversacion, ultimo.getTexto(),
-                        () -> miId == respuestaId && autoActivo(),
-                        resultado -> {
-                            if (miId != respuestaId) return;
-                            finalizarRespuesta();
-                            ultimaAccion = resultado;
-                            cooldown.marcarEscrito(nombre);
-                            String proveedor = iaRepository.getUltimoProveedor();
-                            datasetRecorder.guardar(ultimo.getTexto(), resultado, nombre, proveedor);
-                            actualizarBurbuja();
-                            diagnostico("auto");
-                        });
-            } catch (RuntimeException e) {
-                respuestaEnCurso = false;
-                ultimaClaveRespondida = null;
-                throw e;
+            String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
+            String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
+            if (cuenta.isEmpty() || token.isEmpty()) {
+                diagnostico("faltan claves de Cloudflare");
+                return;
             }
+            diagnostico("generando respuesta para: " + ultimo.getTexto());
+            ultimaRespuestaMs = System.currentTimeMillis();
+            responderUseCase.responder(cuenta, token, nombre, conversacion, ultimo.getTexto(),
+                    () -> prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false),
+                    resultado -> {
+                        ultimaAccion = resultado;
+                        cooldown.marcarEscrito(nombre);
+                        String proveedor = iaRepository.getUltimoProveedor();
+                        datasetRecorder.guardar(ultimo.getTexto(), resultado, nombre, proveedor);
+                        actualizarBurbuja();
+                        diagnostico("auto");
+                        ultimaRespuestaMs = System.currentTimeMillis();
+                    });
         } else {
-            // Último es mío. ¿Hay pendientes?
             if (hayBotonSiguienteChat(root)) {
                 pulsarSiguienteChat();
                 return;
             }
-            // Sin pendientes: intentar apertura proactiva solo una vez por chat
             if (ultimoMensajeRespondido != null) {
                 intentarRondaManitos(root, "último mío, ya abrí, sin pendientes");
                 return;
@@ -401,131 +357,57 @@ public class LaylaAccessibilityService extends AccessibilityService {
             }
             String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
             String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-            if (cuenta.isEmpty() || token.isEmpty()) {
-                diagnostico("faltan claves de Cloudflare");
-                return;
-            }
-            ultimoMensajeRespondido = "(apertura)";
+            if (cuenta.isEmpty() || token.isEmpty()) return;
             diagnostico("generando apertura");
-            int miId = iniciarRespuesta();
-            try {
-                responderUseCase.abrirConversacion(cuenta, token, nombre, conversacion,
-                        () -> miId == respuestaId && autoActivo(),
-                        resultado -> {
-                            if (miId != respuestaId) return;
-                            finalizarRespuesta();
-                            ultimaAccion = resultado;
-                            cooldown.marcarEscrito(nombre);
-                            String proveedor = iaRepository.getUltimoProveedor();
-                            datasetRecorder.guardar("(apertura)", resultado, nombre, proveedor);
-                            actualizarBurbuja();
-                            diagnostico("apertura");
-                        });
-            } catch (RuntimeException e) {
-                respuestaEnCurso = false;
-                ultimoMensajeRespondido = null;
-                throw e;
-            }
+            ultimaRespuestaMs = System.currentTimeMillis();
+            responderUseCase.abrirConversacion(cuenta, token, nombre, conversacion,
+                    () -> prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false),
+                    resultado -> {
+                        ultimaAccion = resultado;
+                        cooldown.marcarEscrito(nombre);
+                        String proveedor = iaRepository.getUltimoProveedor();
+                        datasetRecorder.guardar("(apertura)", resultado, nombre, proveedor);
+                        actualizarBurbuja();
+                        diagnostico("apertura");
+                        ultimaRespuestaMs = System.currentTimeMillis();
+                    });
         }
-    }
-
-    private int iniciarRespuesta() {
-        respuestaEnCurso = true;
-        inicioRespuestaMs = System.currentTimeMillis();
-        return ++respuestaId;
-    }
-
-    private void finalizarRespuesta() {
-        respuestaEnCurso = false;
-        ultimaRespuestaMs = System.currentTimeMillis();
-    }
-
-    // Clave estable: autor + texto de los dos últimos mensajes (no depende de cuántos se ven)
-    private String claveDe(List<Mensaje> mensajes) {
-        StringBuilder clave = new StringBuilder();
-        for (int i = Math.max(0, mensajes.size() - 2); i < mensajes.size(); i++) {
-            Mensaje m = mensajes.get(i);
-            clave.append(m.esEntrante() ? "E:" : "P:").append(m.getTexto()).append('\n');
-        }
-        return clave.toString();
-    }
-
-    // true solo tras varios ticks seguidos sin poder leer
-    private boolean falloLecturaConfirmado() {
-        fallosLectura++;
-        if (fallosLectura < MAX_FALLOS_LECTURA) {
-            diagnostico("lectura fallida " + fallosLectura + "/" + MAX_FALLOS_LECTURA);
-            return false;
-        }
-        return true;
-    }
-
-    private void siguienteChatOManitos(AccessibilityNodeInfo root, String motivo) {
-        if (hayBotonSiguienteChat(root)) pulsarSiguienteChat();
-        else intentarRondaManitos(root, motivo + ", sin pendientes");
     }
 
     private void pulsarSiguienteChat() {
-        ultimoSiguienteMs = System.currentTimeMillis();
-        fallosLectura = 0;
         chatWriter.pulsarSiguienteChat(resultado -> diagnostico("siguiente: " + resultado));
     }
 
     private void intentarRondaManitos(AccessibilityNodeInfo root, String motivo) {
-        if (rondaManitosEnCurso || respuestaEnCurso) return;
+        if (rondaManitosEnCurso) return;
         long ahora = System.currentTimeMillis();
-        long espera = Math.max(COOLDOWN_MINIMO_RONDA_MS, Config.ESPERA_ANTES_DE_MANITOS_MS);
-        if (ahora - ultimoIntentoManitosMs < espera) {
-            diagnostico("esperando para otra ronda: " + motivo);
+        if (ahora - ultimoIntentoManitosMs < Config.ESPERA_ANTES_DE_MANITOS_MS) {
             return;
         }
         ultimoIntentoManitosMs = ahora;
-        inicioRondaMs = ahora;
         rondaManitosEnCurso = true;
-        int miRonda = ++rondaId;
         diagnostico("lanzando ronda manitos: " + motivo);
 
-        // Salir del chat si estamos dentro
         String conversacion = chatReader.leerConversacion(root);
         if (conversacion != null && !conversacion.isEmpty()) {
             chatWriter.pulsarAtras();
         }
 
         handler.postDelayed(() -> {
-            if (miRonda != rondaId) return;
-            if (!autoActivo()) {
+            ManitosRonda ronda = new ManitosRonda(
+                    this, handler,
+                    Config.MANITOS_POR_RONDA,
+                    Config.ESPERA_ENTRE_MANITOS_MS);
+            ronda.ejecutar((alMenosUna, motivoFin) -> {
                 rondaManitosEnCurso = false;
-                return;
-            }
-            try {
-                ManitosRonda ronda = new ManitosRonda(
-                        this, handler,
-                        Config.MANITOS_POR_RONDA,
-                        Config.ESPERA_ENTRE_MANITOS_MS);
-                ronda.ejecutar((alMenosUna, motivoFin) -> {
-                    if (miRonda != rondaId) return;
-                    diagnostico("ronda manitos: " + motivoFin);
-                    if (alMenosUna) {
-                        handler.postDelayed(() -> {
-                            if (miRonda != rondaId) return;
-                            if (autoActivo()) chatWriter.pulsarAtras();
-                            terminarRonda();
-                        }, 1000);
-                    } else {
-                        terminarRonda();
-                    }
-                });
-            } catch (RuntimeException e) {
-                Log.e(TAG, "Error en ronda manitos", e);
-                terminarRonda();
-            }
+                diagnostico("ronda manitos: " + motivoFin);
+                if (alMenosUna) {
+                    handler.postDelayed(() -> {
+                        chatWriter.pulsarAtras();
+                    }, 1000);
+                }
+            });
         }, 800);
-    }
-
-    private void terminarRonda() {
-        rondaManitosEnCurso = false;
-        ultimoIntentoManitosMs = System.currentTimeMillis(); // el cooldown cuenta desde el final
-        fallosLectura = 0;
     }
 
     private boolean hayBotonSiguienteChat(AccessibilityNodeInfo root) {
@@ -561,5 +443,55 @@ public class LaylaAccessibilityService extends AccessibilityService {
         if (bubbleOverlay == null) return;
         boolean activo = prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
         bubbleOverlay.actualizar(activo, false);
+    }
+
+    // ---- Modo espía: persistencia del volcado ----
+
+    private void guardarDumpEnArchivo(String dump) {
+        try {
+            File f = new File(getFilesDir(), Config.ARCHIVO_DUMP);
+            FileOutputStream fos = new FileOutputStream(f, true);
+            fos.write(dump.getBytes("UTF-8"));
+            fos.write("\n".getBytes("UTF-8"));
+            fos.close();
+
+            if (f.length() > Config.MAX_BYTES_DUMP) {
+                byte[] all = new byte[(int) f.length()];
+                FileInputStream fis = new FileInputStream(f);
+                int leidos = fis.read(all);
+                fis.close();
+                if (leidos > 0) {
+                    int desde = leidos / 2;
+                    FileOutputStream fos2 = new FileOutputStream(f, false);
+                    fos2.write(all, desde, leidos - desde);
+                    fos2.close();
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "No pude guardar dump", e);
+        }
+    }
+
+    /** Devuelve el contenido actual del archivo de volcado (para compartir). */
+    public static String leerDump(android.content.Context ctx) {
+        try {
+            File f = new File(ctx.getFilesDir(), Config.ARCHIVO_DUMP);
+            if (!f.exists()) return "";
+            byte[] buf = new byte[(int) f.length()];
+            FileInputStream fis = new FileInputStream(f);
+            int n = fis.read(buf);
+            fis.close();
+            return new String(buf, 0, n, "UTF-8");
+        } catch (Exception e) {
+            return "ERROR leyendo dump: " + e.getMessage();
+        }
+    }
+
+    /** Borra el archivo de volcado (para empezar limpio). */
+    public static void limpiarDump(android.content.Context ctx) {
+        try {
+            File f = new File(ctx.getFilesDir(), Config.ARCHIVO_DUMP);
+            if (f.exists()) f.delete();
+        } catch (Exception ignored) {}
     }
 }
