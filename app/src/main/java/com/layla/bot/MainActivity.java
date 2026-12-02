@@ -25,13 +25,13 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.layla.bot.accessibility.Config;
-import com.layla.bot.core.RadarBot;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.ui.ChatAdapter;
 import com.layla.bot.ui.MainUiState;
 import com.layla.bot.ui.MainViewModel;
+import com.layla.bot.util.RadarBot; // <--- IMPORT CORREGIDO
 
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -51,7 +51,6 @@ public class MainActivity extends AppCompatActivity {
     private ChatAdapter chatAdapter;
     private SwitchCompat swAuto;
 
-    // ---- Modo espía y Radar ----
     private SwitchCompat swEspia;
     private Button btnVerDump;
     private Button btnLimpiarDump;
@@ -171,8 +170,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    // ---- Modo espía ----
-
     private void configurarModoEspia() {
         swEspia = new SwitchCompat(this);
         swEspia.setText("Modo espía (volcar árbol, no actuar)");
@@ -235,8 +232,6 @@ public class MainActivity extends AppCompatActivity {
             contenedor.addView(btnCompartirDump);
         }
     }
-
-    // ---- Radar del Bot (Logs internos) ----
 
     private void configurarRadar() {
         btnVerRadar = new Button(this);
