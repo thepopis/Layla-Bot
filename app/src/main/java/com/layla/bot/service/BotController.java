@@ -21,7 +21,7 @@ import com.layla.bot.domain.PantallaTipo;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.domain.port.ChatGateway;
 import com.layla.bot.ui.BubbleOverlay;
-import com.layla.bot.util.RadarBot; // <--- IMPORT CORREGIDO
+import com.layla.bot.util.RadarBot; 
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
