@@ -31,6 +31,37 @@ public final class Config {
     /** Tiempo que se espera tras una ronda antes de volver a verificar el chat. */
     public static final long ESPERA_DESPUES_DE_RONDA_MS = 5000;
 
+    // ---- Navegación inferior (confirmado por volcado) ----
+
+    /** Tab inferior de descubrir/manitos (casita). */
+    public static final int INDICE_TAB_DESCUBRIR = 0;
+
+    /** Tab inferior de mensajes (bocadillo de chat, confirmado por badge "5"). */
+    public static final int INDICE_TAB_MENSAJES = 3;
+
+    /** Contenedor de la barra de navegación inferior. */
+    public static final String ID_BOTTOM_NAV_CONTAINER = "bottom_navigation_bar_item_container";
+
+    /** Cooldown entre navegaciones a manitos (evita spam de taps si tarda en cargar). */
+    public static final long COOLDOWN_NAV_MANITOS_MS = 8000L;
+
+    /** Cooldown entre rondas completas de manitos (da tiempo a que respondan). */
+    public static final long COOLDOWN_RONDA_MANITOS_MS = 45000L;
+
+    // ---- Ids confirmados por volcado ----
+
+    /** Contenedor de la lista de usuarios con manito. */
+    public static final String ID_RECYCLE_HOME = "recycleHome";
+
+    /** Botón de la manito (saludo) en cada fila. */
+    public static final String ID_IV_SAYHI = "iv_sayhi";
+
+    /** Fila de chat en la lista de mensajes. */
+    public static final String ID_CL_MSG_CONTENT = "cl_msg_content";
+
+    /** Botón "siguiente chat no leído". */
+    public static final String ID_LL_NEXT_UNREAD = "ll_next_unread";
+
     // ---- Modo espía (volcado de árbol para descubrir ids) ----
 
     /** Si true, el servicio solo vuelca el árbol de accesibilidad, nunca actúa. */
@@ -41,12 +72,4 @@ public final class Config {
 
     /** Tamaño máximo del archivo de volcado antes de rotar. */
     public static final int MAX_BYTES_DUMP = 256 * 1024;
-
-    // ---- Ids de navegación (se llenan tras el volcado) ----
-
-    /** Id del tab/botón que abre la bandeja de manitos. PENDIENTE de confirmar. */
-    public static final String ID_BANDEJA_MANITOS = "PENDIENTE";
-
-    /** Id del tab/botón que abre la bandeja de mensajes. PENDIENTE de confirmar. */
-    public static final String ID_BANDEJA_MENSAJES = "PENDIENTE";
 }
