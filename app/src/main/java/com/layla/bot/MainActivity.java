@@ -1,7 +1,11 @@
 package com.layla.bot;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -16,6 +20,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.content.FileProvider;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -28,6 +33,7 @@ import com.layla.bot.ui.ChatAdapter;
 import com.layla.bot.ui.MainUiState;
 import com.layla.bot.ui.MainViewModel;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -163,7 +169,7 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    // ---- Modo espía: crea los 4 widgets por código y los inserta en el layout raíz ----
+    // ---- Modo espía ----
 
     private void configurarModoEspia() {
         swEspia = new SwitchCompat(this);
@@ -180,15 +186,34 @@ public class MainActivity extends AppCompatActivity {
         btnVerDump.setText("Ver volcado");
         btnVerDump.setOnClickListener(v -> {
             String dump = LaylaAccessibilityService.leerDump(this);
+            if (dump.isEmpty()) {
+                Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // TextView seleccionable + ScrollView, con botones Copiar / Compartir
             TextView tv = new TextView(this);
-            tv.setText(dump.isEmpty() ? "(vacío)" : dump);
+            tv.setText(dump);
             tv.setTextSize(10);
+            tv.setTextIsSelectable(true); // permite seleccionar texto
+
             ScrollView sv = new ScrollView(this);
             sv.addView(tv);
+
             new AlertDialog.Builder(this)
-                    .setTitle("Volcado de árbol")
+                    .setTitle("Volcado (" + dump.length() + " chars)")
                     .setView(sv)
-                    .setPositiveButton("Cerrar", null)
+                    .setPositiveButton("Copiar todo", (d, w) -> {
+                        ClipboardManager cm = (ClipboardManager)
+                                getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Layla dump", dump));
+                            Toast.makeText(this, "Copiado al portapapeles",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNeutralButton("Compartir", (d, w) -> compartirDump())
+                    .setNegativeButton("Cerrar", null)
                     .show();
         });
 
@@ -201,18 +226,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnCompartirDump = new Button(this);
         btnCompartirDump.setText("Compartir volcado");
-        btnCompartirDump.setOnClickListener(v -> {
-            String dump = LaylaAccessibilityService.leerDump(this);
-            if (dump.isEmpty()) {
-                Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_SUBJECT, "Layla dump");
-            i.putExtra(Intent.EXTRA_TEXT, dump);
-            startActivity(Intent.createChooser(i, "Compartir volcado"));
-        });
+        btnCompartirDump.setOnClickListener(v -> compartirDump());
 
         LinearLayout contenedor = buscarLinearLayoutRaiz();
         if (contenedor != null) {
@@ -221,7 +235,6 @@ public class MainActivity extends AppCompatActivity {
             contenedor.addView(btnLimpiarDump);
             contenedor.addView(btnCompartirDump);
         } else {
-            // Fallback: añadir al content view
             ViewGroup root = findViewById(android.R.id.content);
             if (root != null) {
                 root.addView(swEspia);
@@ -232,7 +245,44 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Busca el primer LinearLayout vertical descendiente del content view. */
+    /**
+     * Comparte el volcado como archivo adjunto vía FileProvider.
+     * Robusto: sin límite de tamaño de Intent, sin truncados de mensajería.
+     */
+    private void compartirDump() {
+        try {
+            File f = new File(getFilesDir(), Config.ARCHIVO_DUMP);
+            if (!f.exists() || f.length() == 0) {
+                Toast.makeText(this, "Volcado vacío o inexistente", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(
+                    this,
+                    getPackageName() + ".fileprovider",
+                    f);
+
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_STREAM, uri);
+            i.putExtra(Intent.EXTRA_SUBJECT, "Layla dump");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            // Fallback por si la app destino no soporta EXTRA_STREAM
+            // (algunos clientes de correo antiguos): también enviamos texto.
+            // Solo si el archivo es pequeño (< 50 KB) para no romper el binder.
+            if (f.length() < 50 * 1024) {
+                String texto = LaylaAccessibilityService.leerDump(this);
+                i.putExtra(Intent.EXTRA_TEXT, texto);
+            }
+
+            startActivity(Intent.createChooser(i, "Compartir volcado"));
+        } catch (Exception e) {
+            Toast.makeText(this,
+                    "No se pudo compartir: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private LinearLayout buscarLinearLayoutRaiz() {
         ViewGroup root = findViewById(android.R.id.content);
         if (root == null) return null;
