@@ -1,7 +1,8 @@
-package com.layla.bot.accessibility.flujo;
+package com.layla.bot.service.flujo;
 
 import com.layla.bot.accessibility.Config;
 import com.layla.bot.accessibility.nav.PantallaActual;
+// ... resto igual
 
 /**
  * Máquina de estados del bot. Pura: sin Android, sin Handler, sin nodos.
