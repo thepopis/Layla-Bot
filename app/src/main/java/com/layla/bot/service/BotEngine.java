@@ -1,15 +1,12 @@
 package com.layla.bot.service;
 
 import com.layla.bot.accessibility.ManitosController;
-import com.layla.bot.accessibility.PantallaLector;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.domain.AutoResponder;
 import com.layla.bot.domain.Decision;
+import com.layla.bot.domain.PantallaTipo;
 import com.layla.bot.domain.port.ChatGateway;
 
-/**
- * Orquestador: pregunta a AutoResponder qué hacer y ejecuta la decisión.
- */
 public class BotEngine {
 
     public interface Callback {
@@ -37,7 +34,6 @@ public class BotEngine {
         this.manitos = manitos;
     }
 
-    /** Chat abierto: procesar la conversación. */
     public void procesar(String conversacion, String nombreUsuario,
                          String cfAccount, String cfToken,
                          Callback cb) {
@@ -46,9 +42,7 @@ public class BotEngine {
         ejecutar(d, conv, nombreUsuario, cfAccount, cfToken, cb);
     }
 
-    /** Sin chat: bandeja de mensajes o bandeja de manitos. */
-    public void procesarPantalla(PantallaLector.PantallaTipo tipo,
-                                 boolean hayBotonSiguiente,
+    public void procesarPantalla(PantallaTipo tipo, boolean hayBotonSiguiente,
                                  String cfAccount, String cfToken,
                                  Callback cb) {
         final Decision d = autoResponder.decidirPorPantalla(
@@ -65,11 +59,9 @@ public class BotEngine {
             case SALTAR:
                 chat.pulsarSiguienteChat(resultado -> cb.onEstado("Salto: " + resultado));
                 break;
-
             case ABRIR:
                 responderUseCase.abrirConversacion(cfAccount, cfToken,
-                        nombreUsuario, conv,
-                        () -> true,
+                        nombreUsuario, conv, () -> true,
                         resultado -> {
                             cb.onEstado("Apertura: " + resultado);
                             String proveedor = iaRepository.getUltimoProveedor();
@@ -77,11 +69,9 @@ public class BotEngine {
                             autoResponder.registrarEnvioTerminado(System.currentTimeMillis());
                         });
                 break;
-
             case RESPONDER:
                 responderUseCase.responder(cfAccount, cfToken, nombreUsuario,
-                        conv, d.textoEntrante,
-                        () -> true,
+                        conv, d.textoEntrante, () -> true,
                         resultado -> {
                             cb.onEstado("IA respondió: " + resultado);
                             String proveedor = iaRepository.getUltimoProveedor();
@@ -89,28 +79,22 @@ public class BotEngine {
                             autoResponder.registrarEnvioTerminado(System.currentTimeMillis());
                         });
                 break;
-
             case IR_A_MANITOS:
                 manitos.irATabDescubrir(r1 -> {
                     cb.onEstado("nav manitos: " + r1);
-                    // Lanzar ronda en el siguiente tick (dar tiempo a que cargue)
                     autoResponder.setRondaManitosEnCurso(false);
                 });
                 break;
-
             case VOLVER_A_MENSAJES:
                 manitos.irATabMensajes(r -> cb.onEstado("nav mensajes: " + r));
                 break;
-
             case NADA:
             case ESPERAR:
             default:
-                // solo se muestra el estado, ya hecho arriba
                 break;
         }
     }
 
-    /** Lanza la ronda de manitos (lo llama BotController al confirmar que estamos en manitos). */
     public void lanzarRondaManitos(Callback cb) {
         autoResponder.setRondaManitosEnCurso(true);
         manitos.lanzarRonda(resultado -> {
