@@ -5,17 +5,22 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.layla.bot.accessibility.Config;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
@@ -39,6 +44,12 @@ public class MainActivity extends AppCompatActivity {
     private RecyclerView rvChat;
     private ChatAdapter chatAdapter;
     private SwitchCompat swAuto;
+
+    // ---- Modo espía ----
+    private SwitchCompat swEspia;
+    private Button btnVerDump;
+    private Button btnLimpiarDump;
+    private Button btnCompartirDump;
 
     private SharedPreferences prefs;
     private MainViewModel viewModel;
@@ -75,6 +86,7 @@ public class MainActivity extends AppCompatActivity {
         tvFecha.setText(new SimpleDateFormat("d MMM yyyy", new Locale("es")).format(new Date()));
         actualizarEstadoIa();
         configurarSwitch();
+        configurarModoEspia();
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         viewModel.getUiState().observe(this, this::render);
@@ -135,6 +147,9 @@ public class MainActivity extends AppCompatActivity {
         if (swAuto != null) {
             swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
         }
+        if (swEspia != null) {
+            swEspia.setChecked(prefs.getBoolean(Config.K_MODO_ESPIA, false));
+        }
     }
 
     private void configurarSwitch() {
@@ -146,6 +161,98 @@ public class MainActivity extends AppCompatActivity {
                     activo ? "Respuesta automática ACTIVADA" : "Respuesta automática apagada",
                     Toast.LENGTH_SHORT).show();
         });
+    }
+
+    // ---- Modo espía: crea los 4 widgets por código y los inserta en el layout raíz ----
+
+    private void configurarModoEspia() {
+        swEspia = new SwitchCompat(this);
+        swEspia.setText("Modo espía (volcar árbol, no actuar)");
+        swEspia.setChecked(prefs.getBoolean(Config.K_MODO_ESPIA, false));
+        swEspia.setOnCheckedChangeListener((boton, activo) -> {
+            prefs.edit().putBoolean(Config.K_MODO_ESPIA, activo).apply();
+            Toast.makeText(this,
+                    activo ? "Modo espía ACTIVADO (bot no actúa)" : "Modo espía apagado",
+                    Toast.LENGTH_SHORT).show();
+        });
+
+        btnVerDump = new Button(this);
+        btnVerDump.setText("Ver volcado");
+        btnVerDump.setOnClickListener(v -> {
+            String dump = LaylaAccessibilityService.leerDump(this);
+            TextView tv = new TextView(this);
+            tv.setText(dump.isEmpty() ? "(vacío)" : dump);
+            tv.setTextSize(10);
+            ScrollView sv = new ScrollView(this);
+            sv.addView(tv);
+            new AlertDialog.Builder(this)
+                    .setTitle("Volcado de árbol")
+                    .setView(sv)
+                    .setPositiveButton("Cerrar", null)
+                    .show();
+        });
+
+        btnLimpiarDump = new Button(this);
+        btnLimpiarDump.setText("Limpiar volcado");
+        btnLimpiarDump.setOnClickListener(v -> {
+            LaylaAccessibilityService.limpiarDump(this);
+            Toast.makeText(this, "Volcado borrado", Toast.LENGTH_SHORT).show();
+        });
+
+        btnCompartirDump = new Button(this);
+        btnCompartirDump.setText("Compartir volcado");
+        btnCompartirDump.setOnClickListener(v -> {
+            String dump = LaylaAccessibilityService.leerDump(this);
+            if (dump.isEmpty()) {
+                Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, "Layla dump");
+            i.putExtra(Intent.EXTRA_TEXT, dump);
+            startActivity(Intent.createChooser(i, "Compartir volcado"));
+        });
+
+        LinearLayout contenedor = buscarLinearLayoutRaiz();
+        if (contenedor != null) {
+            contenedor.addView(swEspia);
+            contenedor.addView(btnVerDump);
+            contenedor.addView(btnLimpiarDump);
+            contenedor.addView(btnCompartirDump);
+        } else {
+            // Fallback: añadir al content view
+            ViewGroup root = findViewById(android.R.id.content);
+            if (root != null) {
+                root.addView(swEspia);
+                root.addView(btnVerDump);
+                root.addView(btnLimpiarDump);
+                root.addView(btnCompartirDump);
+            }
+        }
+    }
+
+    /** Busca el primer LinearLayout vertical descendiente del content view. */
+    private LinearLayout buscarLinearLayoutRaiz() {
+        ViewGroup root = findViewById(android.R.id.content);
+        if (root == null) return null;
+        return buscarLinearLayout(root, 0);
+    }
+
+    private LinearLayout buscarLinearLayout(View v, int nivel) {
+        if (v == null || nivel > 6) return null;
+        if (v instanceof LinearLayout) {
+            LinearLayout ll = (LinearLayout) v;
+            if (ll.getOrientation() == LinearLayout.VERTICAL) return ll;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                LinearLayout res = buscarLinearLayout(vg.getChildAt(i), nivel + 1);
+                if (res != null) return res;
+            }
+        }
+        return null;
     }
 
     private void render(MainUiState ui) {
