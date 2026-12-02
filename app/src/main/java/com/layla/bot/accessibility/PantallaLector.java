@@ -3,21 +3,14 @@ package com.layla.bot.accessibility;
 import android.accessibilityservice.AccessibilityService;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import com.layla.bot.domain.PantallaTipo;
+
 import java.util.List;
 
 /**
- * Lee la pantalla de Layla. Está pensado para llamarse desde un hilo
- * secundario: no toca estado ni UI, solo devuelve una Lectura.
+ * Lee la pantalla de Layla. Devuelve una Lectura con el tipo del dominio.
  */
 public class PantallaLector {
-
-    /** Qué hay en pantalla ahora mismo. */
-    public enum PantallaTipo {
-        CHAT,               // chat abierto con mensajes
-        BANDEJA_MENSAJES,   // lista de chats (con o sin ll_next_unread)
-        BANDEJA_MANITOS,    // lista de usuarios con manito
-        DESCONOCIDA
-    }
 
     /** Foto de lo que se leyó. */
     public static final class Lectura {
@@ -56,7 +49,6 @@ public class PantallaLector {
             r.nombre = chatReader.leerNombreUsuario(root);
             r.hayBotonSiguiente = tieneBotonSiguiente(root);
 
-            // Determinar tipo de pantalla
             if (r.conversacion != null && !r.conversacion.isEmpty()) {
                 r.tipo = PantallaTipo.CHAT;
             } else if (tieneRecycleHome(root)) {
@@ -84,11 +76,7 @@ public class PantallaLector {
     private boolean tieneBotonSiguiente(AccessibilityNodeInfo root) {
         List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(
                 Config.LAYLA_PKG + ":id/ll_next_unread");
-        try {
-            return l != null && !l.isEmpty();
-        } finally {
-            NodeUtils.recycleAll(l);
-        }
+        try { return l != null && !l.isEmpty(); } finally { NodeUtils.recycleAll(l); }
     }
 
     private boolean tieneRecycleHome(AccessibilityNodeInfo root) {
@@ -100,18 +88,12 @@ public class PantallaLector {
                 if (n != null && n.isVisibleToUser() && n.getChildCount() > 0) return true;
             }
             return false;
-        } finally {
-            NodeUtils.recycleAll(l);
-        }
+        } finally { NodeUtils.recycleAll(l); }
     }
 
     private boolean tieneListaChats(AccessibilityNodeInfo root) {
         List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(
                 Config.LAYLA_PKG + ":id/cl_msg_content");
-        try {
-            return l != null && !l.isEmpty();
-        } finally {
-            NodeUtils.recycleAll(l);
-        }
+        try { return l != null && !l.isEmpty(); } finally { NodeUtils.recycleAll(l); }
     }
 }
