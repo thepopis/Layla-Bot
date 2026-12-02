@@ -21,6 +21,7 @@ import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.AutoResponder;
 import com.layla.bot.domain.ChatParser;
+import com.layla.bot.domain.PantallaTipo;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.domain.port.ChatGateway;
 import com.layla.bot.ui.BubbleOverlay;
@@ -36,7 +37,6 @@ public class BotController {
     private static final String TAG = "LaylaBot";
     private static final String PREFS_ANTIGUAS = "layla_bot_state";
     private static final long LATIDO_MS = 5000;
-
     private static final boolean VOLCAR_LISTA = true;
     private static final long VOLCADO_MIN_INTERVALO_MS = 3000;
 
@@ -55,12 +55,9 @@ public class BotController {
             this::alCambiarPrefs;
 
     private final Runnable latido = new Runnable() {
-        @Override
-        public void run() {
+        @Override public void run() {
             if (destruido) return;
-            if (autoActivo()) {
-                leerPantalla();
-            }
+            if (autoActivo()) leerPantalla();
             handler.postDelayed(this, LATIDO_MS);
         }
     };
@@ -94,21 +91,14 @@ public class BotController {
         lector = new PantallaLector(service, reader);
 
         burbuja = new BubbleOverlay(service, prefs,
-                activo -> {
-                    if (activo) botEngine.reset();
-                    actualizarBurbuja();
-                },
+                activo -> { if (activo) botEngine.reset(); actualizarBurbuja(); },
                 error -> setErrorBurbuja(error));
-
         eventos.setListener(this::leerPantalla);
     }
 
     public void iniciar() {
-        try {
-            service.deleteSharedPreferences(PREFS_ANTIGUAS);
-        } catch (Exception e) {
-            Log.w(TAG, "No se pudo borrar " + PREFS_ANTIGUAS, e);
-        }
+        try { service.deleteSharedPreferences(PREFS_ANTIGUAS); }
+        catch (Exception e) { Log.w(TAG, "No se pudo borrar " + PREFS_ANTIGUAS, e); }
 
         prefs.registerOnSharedPreferenceChangeListener(listenerPrefs);
         setErrorBurbuja("");
@@ -127,24 +117,12 @@ public class BotController {
         hilo.shutdownNow();
         burbuja.quitar();
         prefs.unregisterOnSharedPreferenceChangeListener(listenerPrefs);
-        store.mutar(b -> b
-                .serviceActive(false)
-                .estado("Servicio desconectado."));
+        store.mutar(b -> b.serviceActive(false).estado("Servicio desconectado."));
     }
 
-    public void quitarBurbuja() {
-        burbuja.quitar();
-    }
-
-    public void alEvento(AccessibilityEvent event) {
-        eventos.alRecibirEvento(event);
-    }
-
-    public void reiniciar() {
-        botEngine.reset();
-    }
-
-    // ---------------------------------------------------------------
+    public void quitarBurbuja() { burbuja.quitar(); }
+    public void alEvento(AccessibilityEvent event) { eventos.alRecibirEvento(event); }
+    public void reiniciar() { botEngine.reset(); }
 
     private boolean autoActivo() {
         return prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
@@ -159,12 +137,8 @@ public class BotController {
 
     private void leerPantalla() {
         if (destruido) return;
-        if (leyendo) {
-            lecturaPendiente = true;
-            return;
-        }
+        if (leyendo) { lecturaPendiente = true; return; }
         leyendo = true;
-
         try {
             hilo.execute(() -> {
                 final PantallaLector.Lectura r = lector.leer();
@@ -177,9 +151,7 @@ public class BotController {
                     }
                 });
             });
-        } catch (RejectedExecutionException e) {
-            leyendo = false;
-        }
+        } catch (RejectedExecutionException e) { leyendo = false; }
     }
 
     private void aplicarLectura(PantallaLector.Lectura r) {
@@ -190,17 +162,13 @@ public class BotController {
                 setEstado("Error al leer: " + r.error);
                 return;
             }
-            if (!r.leido) {
-                diagnostico(r.diagnostico);
-                return;
-            }
+            if (!r.leido) { diagnostico(r.diagnostico); return; }
 
             lecturas++;
             String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
             String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
 
-            // ---- Chat abierto → procesar normalmente ----
-            if (r.tipo == PantallaLector.PantallaTipo.CHAT) {
+            if (r.tipo == PantallaTipo.CHAT) {
                 diagnostico("chat abierto (" + r.nombre + ")");
                 lecturaUseCase.procesar(r.conversacion);
                 botEngine.procesar(r.conversacion, r.nombre, cuenta, token,
@@ -212,15 +180,8 @@ public class BotController {
                 return;
             }
 
-            // ---- Sin chat → delegar a procesarPantalla ----
-            if (VOLCAR_LISTA && !autoActivo()) {
-                volcarAlPortapapeles(r.pantalla);
-            }
-
-            if (!autoActivo()) {
-                diagnostico("bot apagado, tipo=" + r.tipo);
-                return;
-            }
+            if (VOLCAR_LISTA && !autoActivo()) volcarAlPortapapeles(r.pantalla);
+            if (!autoActivo()) { diagnostico("bot apagado, tipo=" + r.tipo); return; }
 
             diagnostico("pantalla tipo=" + r.tipo);
             botEngine.procesarPantalla(r.tipo, r.hayBotonSiguiente, cuenta, token,
@@ -230,8 +191,7 @@ public class BotController {
                         diagnostico("pantalla");
                     });
 
-            // ---- Si estamos en manitos y no hay ronda en curso → lanzarla ----
-            if (r.tipo == PantallaLector.PantallaTipo.BANDEJA_MANITOS) {
+            if (r.tipo == PantallaTipo.BANDEJA_MANITOS) {
                 long ahora = SystemClock.uptimeMillis();
                 if (ahora - ultimoLanzamientoRondaMs > 45000L) {
                     ultimoLanzamientoRondaMs = ahora;
@@ -242,7 +202,6 @@ public class BotController {
                     });
                 }
             }
-
         } catch (Exception e) {
             Log.e(TAG, "Error al aplicar lectura", e);
             setEstado("Error al leer: " + e);
@@ -254,24 +213,17 @@ public class BotController {
         if (pantalla.equals(ultimoVolcado)) return;
         long ahora = SystemClock.uptimeMillis();
         if (ahora - ultimoVolcadoMs < VOLCADO_MIN_INTERVALO_MS) return;
-
         try {
-            ClipboardManager cm = (ClipboardManager)
-                    service.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipboardManager cm = (ClipboardManager) service.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm == null) return;
             cm.setPrimaryClip(ClipData.newPlainText("layla-lista", pantalla));
             ultimoVolcado = pantalla;
             ultimoVolcadoMs = ahora;
             diagnostico("volcado copiado (" + pantalla.length() + " chars)");
-        } catch (Exception e) {
-            Log.w(TAG, "No se pudo copiar el volcado", e);
-        }
+        } catch (Exception e) { Log.w(TAG, "No se pudo copiar el volcado", e); }
     }
 
-    private void setEstado(String estado) {
-        store.mutar(b -> b.estado(estado));
-    }
-
+    private void setEstado(String estado) { store.mutar(b -> b.estado(estado)); }
     private void setErrorBurbuja(String error) {
         final String e = error != null ? error : "";
         store.mutar(b -> b.errorBurbuja(e));
@@ -280,10 +232,8 @@ public class BotController {
     private void diagnostico(String detalle) {
         String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
         final String texto = "eventos: " + eventos.getEventos()
-                + " · lecturas: " + lecturas
-                + " · " + detalle
-                + " · bot: " + ultimaAccion
-                + " · " + hora;
+                + " · lecturas: " + lecturas + " · " + detalle
+                + " · bot: " + ultimaAccion + " · " + hora;
         store.mutar(b -> b.diagnostico(texto));
     }
 
