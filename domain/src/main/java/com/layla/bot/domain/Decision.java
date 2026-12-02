@@ -5,14 +5,19 @@ package com.layla.bot.domain;
  */
 public final class Decision {
 
-    public enum Tipo { NADA, ESPERAR, SALTAR, ABRIR, RESPONDER }
+    public enum Tipo {
+        NADA,
+        ESPERAR,
+        SALTAR,
+        ABRIR,
+        RESPONDER,
+        IR_A_MANITOS,        // ← NUEVO
+        VOLVER_A_MENSAJES    // ← NUEVO
+    }
 
     public final Tipo tipo;
-    /** Texto de estado para mostrar en la UI. */
     public final String estado;
-    /** Aviso previo opcional (por ejemplo "Nuevo chat detectado"). Puede ser null. */
     public final String aviso;
-    /** Solo en RESPONDER: el mensaje de EL al que hay que contestar. */
     public final String textoEntrante;
 
     private Decision(Tipo tipo, String estado, String aviso, String textoEntrante) {
@@ -40,5 +45,13 @@ public final class Decision {
 
     static Decision responder(String estado, String aviso, String textoEntrante) {
         return new Decision(Tipo.RESPONDER, estado, aviso, textoEntrante);
+    }
+
+    static Decision irAManitos(String estado, String aviso) {
+        return new Decision(Tipo.IR_A_MANITOS, estado, aviso, null);
+    }
+
+    static Decision volverAMensajes(String estado, String aviso) {
+        return new Decision(Tipo.VOLVER_A_MENSAJES, estado, aviso, null);
     }
 }
