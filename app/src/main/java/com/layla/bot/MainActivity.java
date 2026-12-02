@@ -5,7 +5,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -26,6 +25,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.layla.bot.accessibility.Config;
+import com.layla.bot.core.RadarBot;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
@@ -51,11 +51,12 @@ public class MainActivity extends AppCompatActivity {
     private ChatAdapter chatAdapter;
     private SwitchCompat swAuto;
 
-    // ---- Modo espía ----
+    // ---- Modo espía y Radar ----
     private SwitchCompat swEspia;
     private Button btnVerDump;
     private Button btnLimpiarDump;
     private Button btnCompartirDump;
+    private Button btnVerRadar;
 
     private SharedPreferences prefs;
     private MainViewModel viewModel;
@@ -93,6 +94,7 @@ public class MainActivity extends AppCompatActivity {
         actualizarEstadoIa();
         configurarSwitch();
         configurarModoEspia();
+        configurarRadar();
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         viewModel.getUiState().observe(this, this::render);
@@ -191,11 +193,10 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
 
-            // TextView seleccionable + ScrollView, con botones Copiar / Compartir
             TextView tv = new TextView(this);
             tv.setText(dump);
             tv.setTextSize(10);
-            tv.setTextIsSelectable(true); // permite seleccionar texto
+            tv.setTextIsSelectable(true);
 
             ScrollView sv = new ScrollView(this);
             sv.addView(tv);
@@ -204,12 +205,10 @@ public class MainActivity extends AppCompatActivity {
                     .setTitle("Volcado (" + dump.length() + " chars)")
                     .setView(sv)
                     .setPositiveButton("Copiar todo", (d, w) -> {
-                        ClipboardManager cm = (ClipboardManager)
-                                getSystemService(Context.CLIPBOARD_SERVICE);
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         if (cm != null) {
                             cm.setPrimaryClip(ClipData.newPlainText("Layla dump", dump));
-                            Toast.makeText(this, "Copiado al portapapeles",
-                                    Toast.LENGTH_SHORT).show();
+                            Toast.makeText(this, "Copiado al portapapeles", Toast.LENGTH_SHORT).show();
                         }
                     })
                     .setNeutralButton("Compartir", (d, w) -> compartirDump())
@@ -234,21 +233,52 @@ public class MainActivity extends AppCompatActivity {
             contenedor.addView(btnVerDump);
             contenedor.addView(btnLimpiarDump);
             contenedor.addView(btnCompartirDump);
-        } else {
-            ViewGroup root = findViewById(android.R.id.content);
-            if (root != null) {
-                root.addView(swEspia);
-                root.addView(btnVerDump);
-                root.addView(btnLimpiarDump);
-                root.addView(btnCompartirDump);
-            }
         }
     }
 
-    /**
-     * Comparte el volcado como archivo adjunto vía FileProvider.
-     * Robusto: sin límite de tamaño de Intent, sin truncados de mensajería.
-     */
+    // ---- Radar del Bot (Logs internos) ----
+
+    private void configurarRadar() {
+        btnVerRadar = new Button(this);
+        btnVerRadar.setText("🛠️ Ver Radar del Bot (Logs)");
+        btnVerRadar.setOnClickListener(v -> {
+            String logs = RadarBot.leerTodo(this);
+
+            TextView tv = new TextView(this);
+            tv.setText(logs);
+            tv.setTextSize(10);
+            tv.setTextIsSelectable(true);
+
+            ScrollView sv = new ScrollView(this);
+            sv.addView(tv);
+
+            new AlertDialog.Builder(this)
+                    .setTitle("Radar del Bot")
+                    .setView(sv)
+                    .setPositiveButton("Copiar Todo", (d, w) -> {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Logs Layla Bot", logs));
+                            Toast.makeText(this, "Logs copiados", Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNeutralButton("Limpiar", (d, w) -> {
+                        RadarBot.limpiar(this);
+                        Toast.makeText(this, "Radar limpiado", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Cerrar", null)
+                    .show();
+        });
+
+        LinearLayout contenedor = buscarLinearLayoutRaiz();
+        if (contenedor != null) {
+            contenedor.addView(btnVerRadar);
+        } else {
+            ViewGroup root = findViewById(android.R.id.content);
+            if (root != null) root.addView(btnVerRadar);
+        }
+    }
+
     private void compartirDump() {
         try {
             File f = new File(getFilesDir(), Config.ARCHIVO_DUMP);
@@ -256,7 +286,7 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "Volcado vacío o inexistente", Toast.LENGTH_SHORT).show();
                 return;
             }
-            Uri uri = FileProvider.getUriForFile(
+            android.net.Uri uri = FileProvider.getUriForFile(
                     this,
                     getPackageName() + ".fileprovider",
                     f);
@@ -267,9 +297,6 @@ public class MainActivity extends AppCompatActivity {
             i.putExtra(Intent.EXTRA_SUBJECT, "Layla dump");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
-            // Fallback por si la app destino no soporta EXTRA_STREAM
-            // (algunos clientes de correo antiguos): también enviamos texto.
-            // Solo si el archivo es pequeño (< 50 KB) para no romper el binder.
             if (f.length() < 50 * 1024) {
                 String texto = LaylaAccessibilityService.leerDump(this);
                 i.putExtra(Intent.EXTRA_TEXT, texto);
@@ -277,9 +304,7 @@ public class MainActivity extends AppCompatActivity {
 
             startActivity(Intent.createChooser(i, "Compartir volcado"));
         } catch (Exception e) {
-            Toast.makeText(this,
-                    "No se pudo compartir: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "No se pudo compartir: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
