@@ -59,6 +59,7 @@ public class BotEngine {
             case SALTAR:
                 chat.pulsarSiguienteChat(resultado -> cb.onEstado("Salto: " + resultado));
                 break;
+
             case ABRIR:
                 responderUseCase.abrirConversacion(cfAccount, cfToken,
                         nombreUsuario, conv, () -> true,
@@ -69,6 +70,7 @@ public class BotEngine {
                             autoResponder.registrarEnvioTerminado(System.currentTimeMillis());
                         });
                 break;
+
             case RESPONDER:
                 responderUseCase.responder(cfAccount, cfToken, nombreUsuario,
                         conv, d.textoEntrante, () -> true,
@@ -79,28 +81,32 @@ public class BotEngine {
                             autoResponder.registrarEnvioTerminado(System.currentTimeMillis());
                         });
                 break;
+
             case IR_A_MANITOS:
-                manitos.irATabDescubrir(r1 -> {
-                    cb.onEstado("nav manitos: " + r1);
-                    autoResponder.setRondaManitosEnCurso(false);
+                // Solo hace el tap en el tab inferior (casita)
+                manitos.irATabDescubrir(r -> cb.onEstado("nav manitos: " + r));
+                break;
+
+            case LANZAR_RONDA_MANITOS:
+                // Inicia la animación/taps de las manitos
+                autoResponder.setRondaManitosEnCurso(true);
+                manitos.lanzarRonda(resultado -> {
+                    autoResponder.registrarRondaManitosTerminada();
+                    cb.onEstado("ronda: " + resultado);
                 });
                 break;
+
             case VOLVER_A_MENSAJES:
+                // Tap en el tab inferior (bocadillo de chat)
                 manitos.irATabMensajes(r -> cb.onEstado("nav mensajes: " + r));
                 break;
+
             case NADA:
             case ESPERAR:
             default:
+                // Solo se actualiza el estado, ya hecho arriba
                 break;
         }
-    }
-
-    public void lanzarRondaManitos(Callback cb) {
-        autoResponder.setRondaManitosEnCurso(true);
-        manitos.lanzarRonda(resultado -> {
-            autoResponder.registrarRondaManitosTerminada();
-            cb.onEstado("ronda: " + resultado);
-        });
     }
 
     public boolean isEsperandoRespuesta() {
