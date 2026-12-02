@@ -196,4 +196,98 @@ public class BotController {
             }
 
             lecturas++;
-            String cuenta = prefs.getString(Secure
+            String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
+            String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
+
+            // ---- Chat abierto → procesar normalmente ----
+            if (r.tipo == PantallaLector.PantallaTipo.CHAT) {
+                diagnostico("chat abierto (" + r.nombre + ")");
+                lecturaUseCase.procesar(r.conversacion);
+                botEngine.procesar(r.conversacion, r.nombre, cuenta, token,
+                        mensaje -> {
+                            ultimaAccion = mensaje;
+                            actualizarBurbuja();
+                            diagnostico("auto");
+                        });
+                return;
+            }
+
+            // ---- Sin chat → delegar a procesarPantalla ----
+            if (VOLCAR_LISTA && !autoActivo()) {
+                volcarAlPortapapeles(r.pantalla);
+            }
+
+            if (!autoActivo()) {
+                diagnostico("bot apagado, tipo=" + r.tipo);
+                return;
+            }
+
+            diagnostico("pantalla tipo=" + r.tipo);
+            botEngine.procesarPantalla(r.tipo, r.hayBotonSiguiente, cuenta, token,
+                    mensaje -> {
+                        ultimaAccion = mensaje;
+                        actualizarBurbuja();
+                        diagnostico("pantalla");
+                    });
+
+            // ---- Si estamos en manitos y no hay ronda en curso → lanzarla ----
+            if (r.tipo == PantallaLector.PantallaTipo.BANDEJA_MANITOS) {
+                long ahora = SystemClock.uptimeMillis();
+                if (ahora - ultimoLanzamientoRondaMs > 45000L) {
+                    ultimoLanzamientoRondaMs = ahora;
+                    botEngine.lanzarRondaManitos(msg -> {
+                        ultimaAccion = msg;
+                        actualizarBurbuja();
+                        diagnostico("manitos");
+                    });
+                }
+            }
+
+        } catch (Exception e) {
+            Log.e(TAG, "Error al aplicar lectura", e);
+            setEstado("Error al leer: " + e);
+        }
+    }
+
+    private void volcarAlPortapapeles(String pantalla) {
+        if (pantalla == null || pantalla.isEmpty()) return;
+        if (pantalla.equals(ultimoVolcado)) return;
+        long ahora = SystemClock.uptimeMillis();
+        if (ahora - ultimoVolcadoMs < VOLCADO_MIN_INTERVALO_MS) return;
+
+        try {
+            ClipboardManager cm = (ClipboardManager)
+                    service.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            cm.setPrimaryClip(ClipData.newPlainText("layla-lista", pantalla));
+            ultimoVolcado = pantalla;
+            ultimoVolcadoMs = ahora;
+            diagnostico("volcado copiado (" + pantalla.length() + " chars)");
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo copiar el volcado", e);
+        }
+    }
+
+    private void setEstado(String estado) {
+        store.mutar(b -> b.estado(estado));
+    }
+
+    private void setErrorBurbuja(String error) {
+        final String e = error != null ? error : "";
+        store.mutar(b -> b.errorBurbuja(e));
+    }
+
+    private void diagnostico(String detalle) {
+        String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
+        final String texto = "eventos: " + eventos.getEventos()
+                + " · lecturas: " + lecturas
+                + " · " + detalle
+                + " · bot: " + ultimaAccion
+                + " · " + hora;
+        store.mutar(b -> b.diagnostico(texto));
+    }
+
+    private void actualizarBurbuja() {
+        burbuja.actualizar(autoActivo(), botEngine.isEsperandoRespuesta());
+    }
+}
