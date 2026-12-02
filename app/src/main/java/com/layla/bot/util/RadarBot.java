@@ -10,18 +10,25 @@ import java.util.Date;
 import java.util.Locale;
 
 public class RadarBot {
-    private static final String TAG = "LaylaBot";
+    private static final String TAG = "LaylaRadar";
     private static final String ARCHIVO = "radar_bot.txt";
+
+    private static File obtenerArchivo(Context context) {
+        File dir = context.getExternalFilesDir(null);
+        if (dir == null) {
+            dir = context.getFilesDir();
+        }
+        return new File(dir, ARCHIVO);
+    }
 
     public static void log(Context context, String mensaje) {
         Log.i(TAG, mensaje);
-
         if (context == null) return;
         try {
             String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
             String linea = "[" + hora + "] " + mensaje + "\n";
             
-            File archivo = new File(context.getFilesDir(), ARCHIVO);
+            File archivo = obtenerArchivo(context);
             
             if (archivo.exists() && archivo.length() > 100 * 1024) {
                 archivo.delete();
@@ -37,7 +44,7 @@ public class RadarBot {
 
     public static String leerTodo(Context context) {
         try {
-            File archivo = new File(context.getFilesDir(), ARCHIVO);
+            File archivo = obtenerArchivo(context);
             if (!archivo.exists()) return "El radar está vacío.";
             
             byte[] buffer = new byte[(int) archivo.length()];
@@ -52,7 +59,7 @@ public class RadarBot {
     
     public static void limpiar(Context context) {
         try {
-            File archivo = new File(context.getFilesDir(), ARCHIVO);
+            File archivo = obtenerArchivo(context);
             if (archivo.exists()) archivo.delete();
         } catch (Exception ignored) {}
     }
