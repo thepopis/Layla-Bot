@@ -5,7 +5,7 @@ import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.os.Handler;
 import android.util.DisplayMetrics;
-import com.layla.bot.util.RadarBot; // <--- IMPORT CORREGIDO
+import com.layla.bot.util.RadarBot;
 
 public class ManitosController {
     private final AccessibilityService service;
