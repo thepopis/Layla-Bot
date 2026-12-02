@@ -38,15 +38,17 @@ public class PantallaLector {
                 return r;
             }
 
-            // 1. Primero comprobamos el tipo de pantalla basándonos en IDs de contenedores
+            // 1. Comprobamos primero qué IDs contenedores están visibles
             r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
             
             if (tieneId(root, "recycleHome")) {
+                // Si vemos recycleHome, estamos en la lista de usuarios/manitos
                 r.tipo = PantallaTipo.BANDEJA_MANITOS;
-            } else if (r.hayBotonSiguiente || tieneId(root, "cl_msg_content")) {
+            } else if (tieneId(root, "cl_msg_content")) {
+                // Si vemos cl_msg_content, estamos en la lista de chats
                 r.tipo = PantallaTipo.BANDEJA_MENSAJES;
             } else if (tieneId(root, "tv_nickname")) {
-                // Estamos dentro de un chat
+                // Si vemos tv_nickname (nombre en el header), estamos dentro de un chat
                 r.tipo = PantallaTipo.CHAT;
                 r.conversacion = chatReader.leerConversacion(root);
                 r.nombre = chatReader.leerNombreUsuario(root);
@@ -69,6 +71,15 @@ public class PantallaLector {
 
     private boolean tieneId(AccessibilityNodeInfo root, String idCorto) {
         List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + idCorto);
-        try { return l != null && !l.isEmpty(); } finally { NodeUtils.recycleAll(l); }
+        try { 
+            if (l == null || l.isEmpty()) return false;
+            // Verificamos que al menos uno sea visible
+            for (AccessibilityNodeInfo n : l) {
+                if (n != null && n.isVisibleToUser()) return true;
+            }
+            return false;
+        } finally { 
+            NodeUtils.recycleAll(l); 
+        }
     }
 }
