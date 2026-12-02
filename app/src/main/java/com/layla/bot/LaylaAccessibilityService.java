@@ -218,14 +218,20 @@ public class LaylaAccessibilityService extends AccessibilityService {
     }
 
     private void ejecutarTick() {
-        // ---- MODO ESPÍA: solo volcar, nunca actuar ----
+        // ---- MODO ESPÍA: solo volcar Layla, nunca actuar ni volcar tu propia app ----
         if (prefs.getBoolean(Config.K_MODO_ESPIA, false)) {
             AccessibilityNodeInfo rootEspia = getRootInActiveWindow();
             if (rootEspia != null) {
                 try {
-                    String dump = TreeDumper.dump(rootEspia);
-                    guardarDumpEnArchivo(dump);
-                    diagnostico("espía · volcado guardado (" + dump.length() + " chars)");
+                    String pkgEspia = String.valueOf(rootEspia.getPackageName());
+                    if (Config.LAYLA_PKG.equals(pkgEspia)) {
+                        String dump = TreeDumper.dump(rootEspia);
+                        guardarDumpEnArchivo(dump);
+                        diagnostico("espía · volcado Layla (" + dump.length() + " chars)");
+                    } else {
+                        // Es tu app u otra: no ensuciar el archivo
+                        diagnostico("espía · ignorado pkg=" + pkgEspia);
+                    }
                 } finally {
                     NodeUtils.recycle(rootEspia);
                 }
