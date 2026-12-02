@@ -7,12 +7,7 @@ import com.layla.bot.domain.PantallaTipo;
 
 import java.util.List;
 
-/**
- * Lee la pantalla de Layla. Devuelve una Lectura con el tipo del dominio.
- */
 public class PantallaLector {
-
-    /** Foto de lo que se leyó. */
     public static final class Lectura {
         public boolean leido = false;
         public String diagnostico;
@@ -37,33 +32,32 @@ public class PantallaLector {
         AccessibilityNodeInfo root = null;
         try {
             root = service.getRootInActiveWindow();
-            if (root == null) {
-                r.diagnostico = "sin ventana activa";
-                return r;
-            }
+            if (root == null) { r.diagnostico = "sin ventana activa"; return r; }
             if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
                 r.diagnostico = "la ventana activa no es Layla";
                 return r;
             }
-            r.conversacion = chatReader.leerConversacion(root);
-            r.nombre = chatReader.leerNombreUsuario(root);
-            r.hayBotonSiguiente = tieneBotonSiguiente(root);
 
-            if (r.conversacion != null && !r.conversacion.isEmpty()) {
-                r.tipo = PantallaTipo.CHAT;
-            } else if (tieneRecycleHome(root)) {
+            // 1. Primero comprobamos el tipo de pantalla basándonos en IDs de contenedores
+            r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
+            
+            if (tieneId(root, "recycleHome")) {
                 r.tipo = PantallaTipo.BANDEJA_MANITOS;
-            } else if (r.hayBotonSiguiente) {
+            } else if (r.hayBotonSiguiente || tieneId(root, "cl_msg_content")) {
                 r.tipo = PantallaTipo.BANDEJA_MENSAJES;
-            } else if (tieneListaChats(root)) {
-                r.tipo = PantallaTipo.BANDEJA_MENSAJES;
+            } else if (tieneId(root, "tv_nickname")) {
+                // Estamos dentro de un chat
+                r.tipo = PantallaTipo.CHAT;
+                r.conversacion = chatReader.leerConversacion(root);
+                r.nombre = chatReader.leerNombreUsuario(root);
             } else {
                 r.tipo = PantallaTipo.DESCONOCIDA;
             }
 
-            if (r.conversacion == null) {
+            if (r.tipo != PantallaTipo.CHAT) {
                 r.pantalla = chatReader.volcarPantalla(root);
             }
+            
             r.leido = true;
         } catch (Exception e) {
             r.error = String.valueOf(e);
@@ -73,27 +67,8 @@ public class PantallaLector {
         return r;
     }
 
-    private boolean tieneBotonSiguiente(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(
-                Config.LAYLA_PKG + ":id/ll_next_unread");
-        try { return l != null && !l.isEmpty(); } finally { NodeUtils.recycleAll(l); }
-    }
-
-    private boolean tieneRecycleHome(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(
-                Config.LAYLA_PKG + ":id/recycleHome");
-        try {
-            if (l == null || l.isEmpty()) return false;
-            for (AccessibilityNodeInfo n : l) {
-                if (n != null && n.isVisibleToUser() && n.getChildCount() > 0) return true;
-            }
-            return false;
-        } finally { NodeUtils.recycleAll(l); }
-    }
-
-    private boolean tieneListaChats(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(
-                Config.LAYLA_PKG + ":id/cl_msg_content");
+    private boolean tieneId(AccessibilityNodeInfo root, String idCorto) {
+        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + idCorto);
         try { return l != null && !l.isEmpty(); } finally { NodeUtils.recycleAll(l); }
     }
 }
