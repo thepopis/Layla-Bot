@@ -15,6 +15,7 @@ import com.layla.bot.accessibility.AccessibilityChatGateway;
 import com.layla.bot.accessibility.AccessibilityEventSource;
 import com.layla.bot.accessibility.ChatReader;
 import com.layla.bot.accessibility.ChatWriter;
+import com.layla.bot.accessibility.ManitosController;
 import com.layla.bot.accessibility.PantallaLector;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
@@ -31,21 +32,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
-/**
- * Conecta todas las piezas del bot. El servicio de accesibilidad
- * solo crea esto y le pasa los eventos.
- */
 public class BotController {
     private static final String TAG = "LaylaBot";
     private static final String PREFS_ANTIGUAS = "layla_bot_state";
-
-    /** Cada cuánto se mira la pantalla mientras el bot espera respuesta. */
     private static final long LATIDO_MS = 5000;
 
-    /**
-     * TEMPORAL: con el bot apagado, copia al portapapeles la estructura de la
-     * lista de mensajes de Layla. Se borra cuando terminemos el arreglo B.
-     */
     private static final boolean VOLCAR_LISTA = true;
     private static final long VOLCADO_MIN_INTERVALO_MS = 3000;
 
@@ -67,14 +58,13 @@ public class BotController {
         @Override
         public void run() {
             if (destruido) return;
-            if (autoActivo() && botEngine.isEsperandoRespuesta()) {
+            if (autoActivo()) {
                 leerPantalla();
             }
             handler.postDelayed(this, LATIDO_MS);
         }
     };
 
-    // Solo se tocan desde el hilo principal
     private boolean destruido = false;
     private boolean leyendo = false;
     private boolean lecturaPendiente = false;
@@ -82,6 +72,7 @@ public class BotController {
     private String ultimaAccion = "-";
     private String ultimoVolcado = "";
     private long ultimoVolcadoMs = 0;
+    private long ultimoLanzamientoRondaMs = 0;
 
     public BotController(AccessibilityService service) {
         this.service = service;
@@ -95,8 +86,10 @@ public class BotController {
         ResponderUseCase responder =
                 new ResponderUseCase(ia, new PromptBuilder(), chat, handler);
 
+        ManitosController manitos = new ManitosController(service, handler);
+
         botEngine = new BotEngine(new AutoResponder(parser), chat, responder,
-                new DatasetRecorder(service), ia);
+                new DatasetRecorder(service), ia, manitos);
         lecturaUseCase = new LecturaUseCase(parser, store);
         lector = new PantallaLector(service, reader);
 
@@ -111,7 +104,6 @@ public class BotController {
     }
 
     public void iniciar() {
-        // Archivo de estado que ya no se usa desde la Fase 2
         try {
             service.deleteSharedPreferences(PREFS_ANTIGUAS);
         } catch (Exception e) {
@@ -165,7 +157,6 @@ public class BotController {
         }
     }
 
-    /** Hilo principal: reparte el trabajo al hilo lector. */
     private void leerPantalla() {
         if (destruido) return;
         if (leyendo) {
@@ -191,7 +182,6 @@ public class BotController {
         }
     }
 
-    /** Hilo principal: actualiza estado y decide si responder. */
     private void aplicarLectura(PantallaLector.Lectura r) {
         if (destruido) return;
         try {
@@ -206,77 +196,4 @@ public class BotController {
             }
 
             lecturas++;
-            diagnostico(r.conversacion == null
-                    ? "lista de chat NO encontrada"
-                    : "lista de chat encontrada");
-            lecturaUseCase.procesar(r.conversacion);
-
-            if (r.conversacion == null) {
-                // No es un chat (por ejemplo, la lista de mensajes)
-                if (VOLCAR_LISTA && !autoActivo()) volcarAlPortapapeles(r.pantalla);
-                return;
-            }
-            intentarResponder(r.nombre, r.conversacion);
-        } catch (Exception e) {
-            Log.e(TAG, "Error al aplicar lectura", e);
-            setEstado("Error al leer: " + e);
-        }
-    }
-
-    private void intentarResponder(String nombre, String conversacion) {
-        if (!autoActivo()) return;
-
-        String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
-        String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-
-        botEngine.procesar(conversacion, nombre, cuenta, token,
-                mensaje -> {
-                    ultimaAccion = mensaje;
-                    actualizarBurbuja();
-                    diagnostico("auto");
-                });
-    }
-
-    /** TEMPORAL: copia la estructura de la pantalla para poder mapear la lista. */
-    private void volcarAlPortapapeles(String pantalla) {
-        if (pantalla == null || pantalla.isEmpty()) return;
-        if (pantalla.equals(ultimoVolcado)) return;
-        long ahora = SystemClock.uptimeMillis();
-        if (ahora - ultimoVolcadoMs < VOLCADO_MIN_INTERVALO_MS) return;
-
-        try {
-            ClipboardManager cm = (ClipboardManager)
-                    service.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm == null) return;
-            cm.setPrimaryClip(ClipData.newPlainText("layla-lista", pantalla));
-            ultimoVolcado = pantalla;
-            ultimoVolcadoMs = ahora;
-            diagnostico("volcado copiado al portapapeles (" + pantalla.length() + " caracteres)");
-        } catch (Exception e) {
-            Log.w(TAG, "No se pudo copiar el volcado", e);
-        }
-    }
-
-    private void setEstado(String estado) {
-        store.mutar(b -> b.estado(estado));
-    }
-
-    private void setErrorBurbuja(String error) {
-        final String e = error != null ? error : "";
-        store.mutar(b -> b.errorBurbuja(e));
-    }
-
-    private void diagnostico(String detalle) {
-        String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
-        final String texto = "eventos: " + eventos.getEventos()
-                + " · lecturas: " + lecturas
-                + " · " + detalle
-                + " · bot: " + ultimaAccion
-                + " · " + hora;
-        store.mutar(b -> b.diagnostico(texto));
-    }
-
-    private void actualizarBurbuja() {
-        burbuja.actualizar(autoActivo(), botEngine.isEsperandoRespuesta());
-    }
-}
+            String cuenta = prefs.getString(Secure
