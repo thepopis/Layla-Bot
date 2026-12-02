@@ -13,7 +13,6 @@ import com.layla.bot.accessibility.ChatReader;
 import com.layla.bot.accessibility.ChatWriter;
 import com.layla.bot.accessibility.ManitosController;
 import com.layla.bot.accessibility.PantallaLector;
-import com.layla.bot.core.RadarBot;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.AutoResponder;
@@ -22,6 +21,7 @@ import com.layla.bot.domain.PantallaTipo;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.domain.port.ChatGateway;
 import com.layla.bot.ui.BubbleOverlay;
+import com.layla.bot.util.RadarBot; // <--- IMPORT CORREGIDO
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -194,7 +194,6 @@ public class BotController {
                         actualizarBurbuja();
                         diagnostico("pantalla");
 
-                        // PAUSA DE NAVEGACION
                         if (mensaje.contains("navegando a manitos") || mensaje.contains("volviendo a mensajes") || mensaje.contains("tab descubrir")) {
                             leyendo = true; 
                             RadarBot.log(service, "PAUSA de 3 segundos por navegacion...");
