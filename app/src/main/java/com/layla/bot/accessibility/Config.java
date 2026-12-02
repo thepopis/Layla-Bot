@@ -30,4 +30,23 @@ public final class Config {
 
     /** Tiempo que se espera tras una ronda antes de volver a verificar el chat. */
     public static final long ESPERA_DESPUES_DE_RONDA_MS = 5000;
+
+    // ---- Modo espía (volcado de árbol para descubrir ids) ----
+
+    /** Si true, el servicio solo vuelca el árbol de accesibilidad, nunca actúa. */
+    public static final String K_MODO_ESPIA = "modo_espia";
+
+    /** Nombre del archivo interno donde se guardan los volcados. */
+    public static final String ARCHIVO_DUMP = "layla_dump.txt";
+
+    /** Tamaño máximo del archivo de volcado antes de rotar. */
+    public static final int MAX_BYTES_DUMP = 256 * 1024;
+
+    // ---- Ids de navegación (se llenan tras el volcado) ----
+
+    /** Id del tab/botón que abre la bandeja de manitos. PENDIENTE de confirmar. */
+    public static final String ID_BANDEJA_MANITOS = "PENDIENTE";
+
+    /** Id del tab/botón que abre la bandeja de mensajes. PENDIENTE de confirmar. */
+    public static final String ID_BANDEJA_MENSAJES = "PENDIENTE";
 }
