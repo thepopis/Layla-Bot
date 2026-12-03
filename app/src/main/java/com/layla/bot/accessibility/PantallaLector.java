@@ -38,22 +38,25 @@ public class PantallaLector {
                 return r;
             }
 
-            // 1. Verificamos si estamos en la pantalla de MANITOS
+            // 1. Pantalla de MANITOS
             if (tieneId(root, "recycleHome")) {
                 r.tipo = PantallaTipo.BANDEJA_MANITOS;
-            } 
-            // 2. Verificamos si estamos en la BANDEJA DE MENSAJES
+            }
+            // 2. CHAT ABIERTO: la caja de texto solo existe dentro de un chat.
+            //    Va antes que la bandeja porque ll_next_unread también puede verse dentro del chat.
+            else if (tieneId(root, "et_msg")) {
+                leerChat(root, r);
+            }
+            // 3. BANDEJA DE MENSAJES
             else if (tieneId(root, "cl_msg_content") || tieneId(root, "ll_next_unread")) {
                 r.tipo = PantallaTipo.BANDEJA_MENSAJES;
                 r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
-            } 
-            // 3. Verificamos si estamos DENTRO DE UN CHAT (buscando la caja de texto)
-            else if (tieneId(root, "et_msg") || tieneId(root, "tv_nickname")) {
-                r.tipo = PantallaTipo.CHAT;
-                r.conversacion = chatReader.leerConversacion(root);
-                r.nombre = chatReader.leerNombreUsuario(root);
-            } 
-            // 4. Si no es ninguna, es que estamos en otra pantalla
+            }
+            // 4. Chat sin caja de texto visible pero con nombre de usuario
+            else if (tieneId(root, "tv_nickname")) {
+                leerChat(root, r);
+            }
+            // 5. Cualquier otra pantalla
             else {
                 r.tipo = PantallaTipo.DESCONOCIDA;
             }
@@ -67,16 +70,23 @@ public class PantallaLector {
         return r;
     }
 
+    private void leerChat(AccessibilityNodeInfo root, Lectura r) {
+        r.tipo = PantallaTipo.CHAT;
+        r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
+        r.conversacion = chatReader.leerConversacion(root);
+        r.nombre = chatReader.leerNombreUsuario(root);
+    }
+
     private boolean tieneId(AccessibilityNodeInfo root, String idCorto) {
         List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + idCorto);
-        try { 
+        try {
             if (l == null || l.isEmpty()) return false;
             for (AccessibilityNodeInfo n : l) {
                 if (n != null && n.isVisibleToUser()) return true;
             }
             return false;
-        } finally { 
-            NodeUtils.recycleAll(l); 
+        } finally {
+            NodeUtils.recycleAll(l);
         }
     }
 }
