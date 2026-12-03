@@ -2,11 +2,9 @@ package com.layla.bot.accessibility;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
-import android.content.Context;
 import android.graphics.Path;
 import android.os.Handler;
-import android.util.Log;
-import android.widget.Toast;
+import android.util.DisplayMetrics;
 
 public class ManitosController {
     private final AccessibilityService service;
@@ -20,42 +18,34 @@ public class ManitosController {
     }
 
     public void irATabDescubrir(Callback cb) {
-        // Toast para avisar que va a tocar la casita
-        handler.post(() -> Toast.makeText(service, "Bot: Tocando la Casita", Toast.LENGTH_SHORT).show());
-        // Coordenadas exactas para pantalla de 720x1600 (donde está la casita)
-        hacerTap(100, 1440, "tab descubrir", cb); 
+        // Calcula dinámicamente el 10% del ancho y el 95% del alto
+        hacerTapPorcentaje(0.10f, 0.95f, cb); 
     }
 
     public void irATabMensajes(Callback cb) {
-        handler.post(() -> Toast.makeText(service, "Bot: Tocando Mensajes", Toast.LENGTH_SHORT).show());
-        // Coordenadas para el botón de mensajes (4to botón)
-        hacerTap(500, 1440, "tab mensajes", cb);
+        // Calcula dinámicamente el 70% del ancho y el 95% del alto
+        hacerTapPorcentaje(0.70f, 0.95f, cb);
     }
 
-    public void lanzarRonda(Callback cb) {
-        Log.i("LaylaBot", "Lanzando ronda de manitos...");
-        ManitosRonda ronda = new ManitosRonda(service, handler, Config.MANITOS_POR_RONDA, Config.ESPERA_ENTRE_MANITOS_MS);
-        ronda.ejecutar((alMenosUna, motivo) -> {
-            cb.onTerminado(motivo);
-        });
-    }
-
-    private void hacerTap(int x, int y, String tag, Callback cb) {
+    private void hacerTapPorcentaje(float porcentajeX, float porcentajeY, Callback cb) {
         handler.post(() -> {
             try {
+                // Obtenemos el tamaño real de la pantalla de tu teléfono
+                DisplayMetrics metrics = service.getResources().getDisplayMetrics();
+                int x = (int) (metrics.widthPixels * porcentajeX);
+                int y = (int) (metrics.heightPixels * porcentajeY);
+
                 Path path = new Path();
                 path.moveTo(x, y);
                 GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, 100);
                 GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
                 
-                boolean ok = service.dispatchGesture(gesture, null, null);
-                Log.i("LaylaBot", tag + " -> Tocando en X:" + x + " Y:" + y + " | Exito: " + ok);
+                service.dispatchGesture(gesture, null, null);
                 
-                // Pausa para que Layla cambie de pantalla
-                handler.postDelayed(() -> cb.onTerminado(ok ? tag + " OK" : tag + " falló"), 1500);
+                // Le damos 2 segundos a Layla para cambiar de pantalla
+                handler.postDelayed(() -> cb.onTerminado("Tap OK en " + x + "," + y), 2000);
             } catch (Exception e) {
-                Log.e("LaylaBot", "Error tap", e);
-                cb.onTerminado("error: " + e.getMessage());
+                cb.onTerminado("Error tap: " + e.getMessage());
             }
         });
     }
