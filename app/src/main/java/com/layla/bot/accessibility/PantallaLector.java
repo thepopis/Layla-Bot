@@ -2,9 +2,7 @@ package com.layla.bot.accessibility;
 
 import android.accessibilityservice.AccessibilityService;
 import android.view.accessibility.AccessibilityNodeInfo;
-
 import com.layla.bot.domain.PantallaTipo;
-
 import java.util.List;
 
 public class PantallaLector {
@@ -13,7 +11,6 @@ public class PantallaLector {
         public String diagnostico;
         public String conversacion;
         public String nombre = "";
-        public String pantalla;
         public String error;
         public PantallaTipo tipo = PantallaTipo.DESCONOCIDA;
         public boolean hayBotonSiguiente = false;
@@ -34,29 +31,28 @@ public class PantallaLector {
             root = service.getRootInActiveWindow();
             if (root == null) { r.diagnostico = "sin ventana"; return r; }
             if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
-                r.diagnostico = "no es Layla";
-                return r;
+                r.diagnostico = "no es Layla"; return r;
             }
 
-            // 1. Pantalla de MANITOS
-            if (tieneId(root, "recycleHome")) {
-                r.tipo = PantallaTipo.BANDEJA_MANITOS;
-            }
-            // 2. CHAT ABIERTO: la caja de texto solo existe dentro de un chat.
-            //    Va antes que la bandeja porque ll_next_unread también puede verse dentro del chat.
-            else if (tieneId(root, "et_msg")) {
-                leerChat(root, r);
-            }
-            // 3. BANDEJA DE MENSAJES
-            else if (tieneId(root, "cl_msg_content") || tieneId(root, "ll_next_unread")) {
-                r.tipo = PantallaTipo.BANDEJA_MENSAJES;
-                r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
-            }
-            // 4. Chat sin caja de texto visible pero con nombre de usuario
-            else if (tieneId(root, "tv_nickname")) {
-                leerChat(root, r);
-            }
-            // 5. Cualquier otra pantalla
+            // 1. Verificamos si hay barra inferior (indica que estamos en una pantalla principal)
+            boolean hayBarraInferior = tieneId(root, Config.ID_BOTTOM_NAV_CONTAINER);
+
+            if (hayBarraInferior) {
+                // Si hay barra inferior, miramos qué lista está visible
+                if (tieneId(root, Config.ID_RECYCLE_HOME)) {
+                    r.tipo = PantallaTipo.BANDEJA_MANITOS;
+                } else {
+                    r.tipo = PantallaTipo.BANDEJA_MENSAJES;
+                }
+                r.hayBotonSiguiente = tieneId(root, Config.ID_LL_NEXT_UNREAD);
+            } 
+            // 2. Si no hay barra inferior, es un chat (o pantalla desconocida)
+            else if (tieneId(root, "et_msg") || tieneId(root, "tv_nickname")) {
+                r.tipo = PantallaTipo.CHAT;
+                r.conversacion = chatReader.leerConversacion(root);
+                r.nombre = chatReader.leerNombreUsuario(root);
+                r.hayBotonSiguiente = tieneId(root, Config.ID_LL_NEXT_UNREAD);
+            } 
             else {
                 r.tipo = PantallaTipo.DESCONOCIDA;
             }
@@ -68,13 +64,6 @@ public class PantallaLector {
             NodeUtils.recycle(root);
         }
         return r;
-    }
-
-    private void leerChat(AccessibilityNodeInfo root, Lectura r) {
-        r.tipo = PantallaTipo.CHAT;
-        r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
-        r.conversacion = chatReader.leerConversacion(root);
-        r.nombre = chatReader.leerNombreUsuario(root);
     }
 
     private boolean tieneId(AccessibilityNodeInfo root, String idCorto) {
