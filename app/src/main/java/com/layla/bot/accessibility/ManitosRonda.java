@@ -5,191 +5,220 @@ import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Handler;
-import android.os.Looper;
-import android.util.Log;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Ejecuta una ronda de "tocar manitos" en la pantalla de Nuevo de Layla.
- *
- * Flujo:
- *  - Detectar carteles (sin monedas, error de red, banners).
- *  - Si hay cartel, cerrarlo o abortar según el tipo.
- *  - Si no, tocar la primera manito.
- *  - Repetir hasta agotar manitos o detectar bloqueo.
- *
- * Llama al callback al terminar, con true si se tocó al menos una manito.
+ * Ronda de manitos: toca el botón de saludo (iv_sayhi) de varios usuarios de la lista.
+ * Lee la pantalla en cada paso:
+ *  - si ya no está en la lista de manitos (se abrió un chat o ventana), pulsa "atrás";
+ *  - si no ve manitos nuevas, desplaza la lista;
+ *  - no repite al mismo usuario dentro de la ronda.
  */
 public class ManitosRonda {
+    public interface Fin { void alTerminar(boolean alMenosUna, String motivo); }
 
-    private static final String TAG = "ManitosRonda";
-
-    public interface Callback {
-        void onTerminada(boolean alMenosUnaTocada, String motivo);
-    }
+    private static final int MAX_SCROLLS_SIN_NUEVOS = 3;
+    private static final int MAX_ATRAS = 3;
+    private static final int MAX_SIN_VENTANA = 5;
+    private static final long ESPERA_SCROLL_MS = 1200;
+    private static final long ESPERA_REINTENTO_MS = 1000;
+    private static final long ESPERA_ATRAS_MS = 1500;
 
     private final AccessibilityService service;
     private final Handler handler;
-    private final DetectorCarteles detector = new DetectorCarteles();
-    private final int manitosPorRonda;
-    private final long esperaEntreManitosMs;
+    private final int objetivo;
+    private final long esperaEntreMs;
+    private final Set<String> yaTocados = new HashSet<>();
 
-    public ManitosRonda(AccessibilityService service, Handler handler,
-                        int manitosPorRonda, long esperaEntreManitosMs) {
+    private Fin fin;
+    private boolean terminada = false;
+    private int tocadas = 0;
+    private int pasos = 0;
+    private int scrollsSinNuevos = 0;
+    private int atrasPulsados = 0;
+    private int sinVentana = 0;
+    private int clicksFallidos = 0;
+
+    public ManitosRonda(AccessibilityService service, Handler handler, int objetivo, long esperaEntreMs) {
         this.service = service;
         this.handler = handler;
-        this.manitosPorRonda = manitosPorRonda;
-        this.esperaEntreManitosMs = esperaEntreManitosMs;
+        this.objetivo = objetivo;
+        this.esperaEntreMs = esperaEntreMs;
     }
 
-    /**
-     * Lanza una ronda de manitos. El callback se llama en el hilo principal.
-     */
-    public void ejecutar(Callback cb) {
-        ejecutarRecursivo(0, false, cb);
+    public void ejecutar(Fin fin) {
+        this.fin = fin;
+        handler.post(this::paso);
     }
 
-    private void ejecutarRecursivo(int tocadas, boolean alMenosUna, Callback cb) {
-        if (tocadas >= manitosPorRonda) {
-            cb.onTerminada(alMenosUna, "ronda completada: " + tocadas + " manitos");
+    private void paso() {
+        if (terminada) return;
+        try {
+            pasoInterno();
+        } catch (Exception e) {
+            terminar("error: " + e.getClass().getSimpleName() + " " + e.getMessage());
+        }
+    }
+
+    private void pasoInterno() {
+        if (tocadas >= objetivo) { terminar("ronda completa"); return; }
+        if (++pasos > objetivo * 4 + 12) { terminar("demasiados pasos"); return; }
+
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) {
+            if (++sinVentana > MAX_SIN_VENTANA) terminar("sin ventana activa");
+            else handler.postDelayed(this::paso, ESPERA_REINTENTO_MS);
             return;
         }
+        sinVentana = 0;
 
-        handler.post(() -> {
-            AccessibilityNodeInfo root = null;
-            try {
-                root = service.getRootInActiveWindow();
-                if (root == null) {
-                    cb.onTerminada(alMenosUna, "sin ventana activa");
-                    return;
-                }
-                if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
-                    cb.onTerminada(alMenosUna, "la ventana no es Layla");
-                    return;
-                }
-
-                // 1) Detectar carteles
-                DetectorCarteles.Resultado cartel = detector.detectar(root);
-                if (cartel.tipo != DetectorCarteles.Tipo.NINGUNO) {
-                    if (cartel.tipo == DetectorCarteles.Tipo.SIN_MONEDAS) {
-                        if (cartel.nodoCerrar != null) {
-                            cartel.nodoCerrar.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                        }
-                        cb.onTerminada(alMenosUna, "sin monedas: " + cartel.textoDetectado);
-                        return;
-                    }
-                    if (cartel.tipo == DetectorCarteles.Tipo.ERROR_RED) {
-                        cb.onTerminada(alMenosUna, "error de red: " + cartel.textoDetectado);
-                        return;
-                    }
-                    if (cartel.tipo == DetectorCarteles.Tipo.BANNER) {
-                        // Intentar cerrar y seguir
-                        if (cartel.nodoCerrar != null) {
-                            cartel.nodoCerrar.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                        }
-                        // Reintentar tras 1s
-                        handler.postDelayed(() -> ejecutarRecursivo(tocadas, alMenosUna, cb), 1000);
-                        return;
-                    }
-                }
-
-                // 2) ¿Hay manitos?
-                boolean tocada = tocarPrimeraManito(root);
-                if (!tocada) {
-                    cb.onTerminada(alMenosUna, "no hay manitos visibles");
-                    return;
-                }
-
-                // 3) Esperar y siguiente
-                handler.postDelayed(
-                        () -> ejecutarRecursivo(tocadas + 1, true, cb),
-                        esperaEntreManitosMs);
-            } catch (Exception e) {
-                Log.e(TAG, "Error en ronda", e);
-                cb.onTerminada(alMenosUna, "error: " + e.getMessage());
-            } finally {
-                NodeUtils.recycle(root);
-            }
-        });
-    }
-
-    /**
-     * Toca la primera manito disponible.
-     * Intenta ACTION_CLICK; si falla, dispatchGesture con tap en coordenadas.
-     */
-    private boolean tocarPrimeraManito(AccessibilityNodeInfo root) {
-        List<AccessibilityNodeInfo> listas =
-                root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/recycleHome");
-        if (listas == null || listas.isEmpty()) return false;
-
+        List<AccessibilityNodeInfo> listas = null;
+        List<AccessibilityNodeInfo> manos = null;
         try {
-            for (AccessibilityNodeInfo lista : listas) {
-                if (lista == null) continue;
-                int hijos = lista.getChildCount();
-                for (int i = 0; i < hijos; i++) {
-                    AccessibilityNodeInfo fila = null;
-                    try {
-                        fila = lista.getChild(i);
-                        if (fila == null) continue;
-                        if (!fila.isVisibleToUser()) continue;
+            if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
+                terminar("la ventana no es Layla");
+                return;
+            }
 
-                        // Buscar botón clickable dentro de la fila (la manito)
-                        AccessibilityNodeInfo boton = buscarClickable(fila, 0);
-                        if (boton != null) {
-                            if (boton.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                                NodeUtils.recycle(boton);
-                                return true;
-                            }
-                            // Fallback: tap por coordenadas
-                            Rect r = new Rect();
-                            boton.getBoundsInScreen(r);
-                            NodeUtils.recycle(boton);
-                            if (tapEn(r.centerX(), r.centerY())) {
-                                return true;
-                            }
-                        }
-                    } finally {
-                        NodeUtils.recycle(fila);
-                    }
+            listas = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_RECYCLE_HOME);
+            AccessibilityNodeInfo lista = primeroVisible(listas);
+            if (lista == null) {
+                // Tras un saludo se pudo abrir un chat o una ventana: volver y seguir
+                if (atrasPulsados >= MAX_ATRAS) { terminar("no estoy en la lista de manitos"); return; }
+                atrasPulsados++;
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                handler.postDelayed(this::paso, ESPERA_ATRAS_MS);
+                return;
+            }
+            Rect cajaLista = new Rect();
+            lista.getBoundsInScreen(cajaLista);
+
+            manos = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_IV_SAYHI);
+            AccessibilityNodeInfo elegida = null;
+            String firma = null;
+            if (manos != null) {
+                for (AccessibilityNodeInfo n : manos) {
+                    if (n == null || !n.isVisibleToUser() || !n.isEnabled()) continue;
+                    Rect r = new Rect();
+                    n.getBoundsInScreen(r);
+                    if (!cajaLista.contains(r)) continue; // cortada por la barra inferior o el borde
+                    String f = firmaFila(n, r);
+                    if (yaTocados.contains(f)) continue;
+                    elegida = n;
+                    firma = f;
+                    break;
                 }
             }
-            return false;
+
+            if (elegida != null) {
+                yaTocados.add(firma);
+                scrollsSinNuevos = 0;
+                if (clickear(elegida)) {
+                    tocadas++;
+                } else if (++clicksFallidos >= 3 && tocadas == 0) {
+                    terminar("los botones de saludo no aceptaron el toque");
+                    return;
+                }
+                handler.postDelayed(this::paso, esperaEntreMs);
+                return;
+            }
+
+            // Nada nuevo a la vista: desplazar la lista
+            if (scrollsSinNuevos >= MAX_SCROLLS_SIN_NUEVOS) {
+                terminar(tocadas > 0 ? "no hay más manitos nuevas" : "no vi botones iv_sayhi nuevos");
+                return;
+            }
+            scrollsSinNuevos++;
+            lista.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            handler.postDelayed(this::paso, ESPERA_SCROLL_MS);
         } finally {
+            NodeUtils.recycleAll(manos);
             NodeUtils.recycleAll(listas);
+            NodeUtils.recycle(root);
         }
     }
 
-    /** Busca el primer nodo clickable dentro de un subárbol, hasta profundidad límite. */
-    private AccessibilityNodeInfo buscarClickable(AccessibilityNodeInfo n, int nivel) {
-        if (n == null || nivel > 6) return null;
-        if (n.isClickable()) return n;
-        for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo child = null;
+    private AccessibilityNodeInfo primeroVisible(List<AccessibilityNodeInfo> l) {
+        if (l == null) return null;
+        for (AccessibilityNodeInfo n : l) {
+            if (n != null && n.isVisibleToUser()) return n;
+        }
+        return null;
+    }
+
+    /** Click sobre el botón o su primer ancestro clicable; si no se puede, toque por gesto. */
+    private boolean clickear(AccessibilityNodeInfo mano) {
+        Rect caja = new Rect();
+        mano.getBoundsInScreen(caja);
+
+        boolean ok = false;
+        AccessibilityNodeInfo actual = mano;
+        boolean esOriginal = true;
+        for (int i = 0; i < 4 && actual != null; i++) {
+            if (actual.isClickable()) {
+                ok = actual.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                break;
+            }
+            AccessibilityNodeInfo padre = actual.getParent();
+            if (!esOriginal) NodeUtils.recycle(actual);
+            actual = padre;
+            esOriginal = false;
+        }
+        if (actual != null && !esOriginal) NodeUtils.recycle(actual);
+        if (ok) return true;
+
+        // Último recurso: gesto en el centro del botón
+        int x = caja.centerX();
+        int y = caja.centerY();
+        if (x <= 0 || y <= 0) return false;
+        Path path = new Path();
+        path.moveTo(x, y);
+        GestureDescription g = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 100))
+                .build();
+        return service.dispatchGesture(g, null, null);
+    }
+
+    /** Identifica la fila por el primer texto que aparece en ella (el nombre del usuario). */
+    private String firmaFila(AccessibilityNodeInfo mano, Rect caja) {
+        String texto = null;
+        AccessibilityNodeInfo nodo = mano.getParent();
+        for (int i = 0; i < 5 && nodo != null && texto == null; i++) {
+            texto = primerTexto(nodo, 0);
+            if (texto == null) {
+                AccessibilityNodeInfo padre = nodo.getParent();
+                NodeUtils.recycle(nodo);
+                nodo = padre;
+            }
+        }
+        if (nodo != null) NodeUtils.recycle(nodo);
+        return texto != null ? texto : "y" + caja.top;
+    }
+
+    private String primerTexto(AccessibilityNodeInfo nodo, int profundidad) {
+        if (nodo == null || profundidad > 4) return null;
+        CharSequence t = nodo.getText();
+        if (t != null && t.toString().trim().length() > 0) return t.toString().trim();
+        for (int i = 0; i < nodo.getChildCount(); i++) {
+            AccessibilityNodeInfo hijo = nodo.getChild(i);
+            if (hijo == null) continue;
             try {
-                child = n.getChild(i);
-                AccessibilityNodeInfo res = buscarClickable(child, nivel + 1);
-                if (res != null) return res;
+                String r = primerTexto(hijo, profundidad + 1);
+                if (r != null) return r;
             } finally {
-                // No reciclamos si lo devolvemos
+                NodeUtils.recycle(hijo);
             }
         }
         return null;
     }
 
-    private boolean tapEn(int x, int y) {
-        try {
-            Path path = new Path();
-            path.moveTo(x, y);
-            GestureDescription.StrokeDescription stroke =
-                    new GestureDescription.StrokeDescription(path, 0, 100);
-            GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(stroke).build();
-            return service.dispatchGesture(gesture, null, null);
-        } catch (Exception e) {
-            Log.w(TAG, "Tap fallido", e);
-            return false;
-        }
+    private void terminar(String motivo) {
+        if (terminada) return;
+        terminada = true;
+        if (fin != null) fin.alTerminar(tocadas > 0, tocadas + "/" + objetivo + " manitos · " + motivo);
     }
 }
