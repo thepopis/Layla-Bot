@@ -5,15 +5,11 @@ import java.util.List;
 
 public class AutoResponder {
     public static final long ESPERA_RESPUESTA_MS = 15000;
-
-    /** Si el toque de navegación no cambió la pantalla, se reintenta pasado este tiempo. */
     public static final long REINTENTO_NAV_MS = 8000;
-    /** Mínimo entre el final de una ronda de manitos y la siguiente. */
     public static final long COOLDOWN_RONDA_MS = 45000;
-    /** Si la ronda no avisa que terminó, se da por terminada pasado este tiempo. */
     public static final long MAX_RONDA_MS = 60000;
-    /** Dentro de un chat sin nada que responder: tiempo máximo antes de salir. */
     public static final long ESPERA_SIN_ACCION_MS = 20000;
+    public static final long ESPERA_TRAS_FALLAR_NAV_MS = 12000; // Pausa si el toque a manitos falla
 
     private final ChatParser chatParser;
     private volatile boolean esperandoRespuesta = false;
@@ -21,30 +17,29 @@ public class AutoResponder {
     private volatile String ultimoMensajeRespondido = null;
     private volatile String chatActual = null;
 
-    // Estados de navegación
-    private volatile boolean rondaIniciada = false;   // en esta visita a manitos ya se ordenó la ronda
-    private volatile boolean rondaTerminada = false;  // el ejecutor avisó que acabó
+    private volatile boolean rondaIniciada = false;
+    private volatile boolean rondaTerminada = false;
     private volatile long inicioRondaMs = 0;
     private volatile long finRondaMs = 0;
-    private volatile long ultimaNavMs = 0;            // último toque de navegación ordenado
-    private volatile long sinAccionDesde = 0;         // desde cuándo no hay nada que hacer en este chat
+    private volatile long ultimaNavMs = 0;
+    private volatile long sinAccionDesde = 0;
+    private volatile long ultimaOrdenManitosMs = 0;
 
     public AutoResponder(ChatParser chatParser) {
         this.chatParser = chatParser;
     }
 
-    /** Reloj inyectable (los tests lo sobrescriben). */
     protected long reloj() { return System.currentTimeMillis(); }
 
-    // Cerebro para CHAT
     public Decision decidirChat(String conversacion, String nombreUsuario, long ahoraMs) {
         if (nombreUsuario != null && !nombreUsuario.equals(chatActual)) {
             chatActual = nombreUsuario;
             esperandoRespuesta = false;
             ultimoMensajeRespondido = null;
             sinAccionDesde = 0;
-            rondaIniciada = false; // Al entrar a chat, la próxima visita a manitos empieza limpia
+            rondaIniciada = false;
             rondaTerminada = false;
+            ultimaOrdenManitosMs = 0;
         }
 
         List<Mensaje> mensajes = chatParser.parsear(conversacion);
@@ -62,10 +57,9 @@ public class AutoResponder {
         }
 
         if (ultimo == null || !ultimo.esEntrante()) {
-            // Nada que responder: no quedarse aquí para siempre
             if (sinAccionDesde == 0) sinAccionDesde = ahoraMs;
             if (ahoraMs - sinAccionDesde > ESPERA_SIN_ACCION_MS) {
-                return Decision.saltar("Nada que responder desde hace 20s. Saliendo del chat...", "");
+                return Decision.saltar("Nada que responder desde hace 20s. Saliendo...", "");
             }
             return Decision.nada("No hay mensajes nuevos de él.", "");
         }
@@ -75,11 +69,9 @@ public class AutoResponder {
         return Decision.responder("Respondiendo a: " + ultimo.getTexto(), "", ultimo.getTexto());
     }
 
-    // Cerebro para BANDEJAS
     public Decision decidirPantalla(PantallaTipo tipo, boolean haySiguienteChat) {
         long ahora = reloj();
 
-        // Estamos en una bandeja: lo que se sabía del chat anterior ya no vale
         if (tipo == PantallaTipo.BANDEJA_MANITOS || tipo == PantallaTipo.BANDEJA_MENSAJES) {
             olvidarChat();
         }
@@ -100,7 +92,6 @@ public class AutoResponder {
         }
 
         if (tipo == PantallaTipo.BANDEJA_MENSAJES) {
-            // Estamos (o volvimos) en mensajes: la visita a manitos, si hubo, ya terminó
             rondaIniciada = false;
             rondaTerminada = false;
 
@@ -109,10 +100,17 @@ public class AutoResponder {
                 ultimaNavMs = ahora;
                 return Decision.saltar("Hay chats pendientes: abriendo el siguiente...", "");
             }
-            if (ahora - finRondaMs < COOLDOWN_RONDA_MS) return Decision.nada("Esperando entre rondas de manitos...", "");
-            // Reintenta cada REINTENTO_NAV_MS mientras la pantalla no cambie
-            if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue manitos...", "");
-            ultimaNavMs = ahora;
+
+            // Si ya ordenamos ir a manitos hace menos de 12s, esperamos sin tocar nada
+            if (ultimaOrdenManitosMs > 0 && ahora - ultimaOrdenManitosMs < ESPERA_TRAS_FALLAR_NAV_MS) {
+                return Decision.esperar("Esperando que Layla cargue la pantalla de manitos...", "");
+            }
+
+            if (ahora - finRondaMs < COOLDOWN_RONDA_MS && finRondaMs > 0) {
+                return Decision.nada("Esperando entre rondas de manitos...", "");
+            }
+
+            ultimaOrdenManitosMs = ahora;
             return Decision.irAManitos("Bandeja vacía. Yendo a manitos...", "");
         }
 
@@ -126,12 +124,7 @@ public class AutoResponder {
         sinAccionDesde = 0;
     }
 
-    /** Lo llama quien ejecuta la ronda cuando acaba. */
-    public void registrarRondaTerminada() {
-        rondaTerminada = true;
-    }
-
-    // ---- Compatibilidad con BotEngine (API anterior) ----
+    public void registrarRondaTerminada() { rondaTerminada = true; }
 
     public Decision decidir(String conversacion, String nombreUsuario, long ahoraMs) {
         return decidirChat(conversacion, nombreUsuario, ahoraMs);
@@ -149,9 +142,7 @@ public class AutoResponder {
         }
     }
 
-    public void registrarRondaManitosTerminada() {
-        registrarRondaTerminada();
-    }
+    public void registrarRondaManitosTerminada() { registrarRondaTerminada(); }
 
     public void registrarEnvioTerminado(long ahoraMs) {
         esperandoRespuesta = true;
@@ -169,6 +160,7 @@ public class AutoResponder {
         finRondaMs = 0;
         ultimaNavMs = 0;
         sinAccionDesde = 0;
+        ultimaOrdenManitosMs = 0;
     }
 
     public boolean isEsperandoRespuesta() { return esperandoRespuesta; }
