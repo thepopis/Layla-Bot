@@ -20,15 +20,43 @@ public class ManitosController {
         this.handler = handler;
     }
 
-    public void irATabDescubrir(Callback cb) {
-        hacerTapPorcentaje(0.10f, 0.95f, cb);
+    // Navegación por barra inferior
+    public void irATabDescubrir(Callback cb) { tocarTabInferior(0, cb); } // Índice 0 = Casita
+    public void irATabMensajes(Callback cb) { tocarTabInferior(3, cb); }  // Índice 3 = Mensajes
+
+    private void tocarTabInferior(int indice, Callback cb) {
+        handler.post(() -> {
+            try {
+                AccessibilityNodeInfo root = service.getRootInActiveWindow();
+                if (root == null) { cb.onTerminado("Sin ventana"); return; }
+
+                List<AccessibilityNodeInfo> contenedores = root.findAccessibilityNodeInfosByViewId(
+                        Config.LAYLA_PKG + ":id/" + Config.ID_BOTTOM_NAV_CONTAINER);
+                
+                if (contenedores == null || contenedores.isEmpty()) {
+                    cb.onTerminado("No encuentro la barra inferior");
+                    return;
+                }
+
+                AccessibilityNodeInfo cont = contenedores.get(0);
+                if (cont.getChildCount() > indice) {
+                    AccessibilityNodeInfo tab = cont.getChild(indice);
+                    if (tab != null) {
+                        Rect r = new Rect();
+                        tab.getBoundsInScreen(r);
+                        hacerTap(r.centerX(), r.centerY());
+                        cb.onTerminado("Tab " + indice + " OK");
+                        return;
+                    }
+                }
+                cb.onTerminado("No pude tocar el tab " + indice);
+            } catch (Exception e) {
+                cb.onTerminado("Error: " + e.getMessage());
+            }
+        });
     }
 
-    public void irATabMensajes(Callback cb) {
-        hacerTapPorcentaje(0.70f, 0.95f, cb);
-    }
-
-    // Este es el método que lanza la ronda de saludos
+    // Lógica de la ronda de saludos
     public void lanzarRonda(Callback cb) {
         ejecutarRonda(cb, 0, false);
     }
@@ -40,24 +68,15 @@ public class ManitosController {
         }
 
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        if (root == null) {
-            cb.onTerminado("Sin ventana activa");
-            return;
-        }
+        if (root == null) { cb.onTerminado("Sin ventana"); return; }
 
         try {
-            List<AccessibilityNodeInfo> listas = root.findAccessibilityNodeInfosByViewId(
-                    Config.LAYLA_PKG + ":id/" + Config.ID_RECYCLE_HOME);
+            List<AccessibilityNodeInfo> listas = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_RECYCLE_HOME);
             AccessibilityNodeInfo lista = (listas != null && !listas.isEmpty()) ? listas.get(0) : null;
 
-            if (lista == null) {
-                cb.onTerminado("No estoy en la pantalla de manitos");
-                return;
-            }
+            if (lista == null) { cb.onTerminado("No estoy en manitos"); return; }
 
-            List<AccessibilityNodeInfo> manos = root.findAccessibilityNodeInfosByViewId(
-                    Config.LAYLA_PKG + ":id/" + Config.ID_IV_SAYHI);
-            
+            List<AccessibilityNodeInfo> manos = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_IV_SAYHI);
             AccessibilityNodeInfo botonElegido = null;
             if (manos != null) {
                 for (AccessibilityNodeInfo n : manos) {
@@ -69,14 +88,13 @@ public class ManitosController {
             }
 
             if (botonElegido != null) {
+                // Hacemos clic en la mano
                 tocarBoton(botonElegido);
-                // Esperamos 2.5s para que Layla cambie el botón a chat y no entremos por error
-                handler.postDelayed(() -> hacerScrollArriba(lista, cb, enviados + 1, true), 2500);
+                // Esperamos 3 segundos para que el botón cambie a chat y no entremos por error
+                handler.postDelayed(() -> hacerScrollArriba(lista, cb, enviados + 1, true), 3000);
             } else {
-                // No hay manos visibles, hacemos scroll para buscar más
                 hacerScrollArriba(lista, cb, enviados, alMenosUno);
             }
-
         } catch (Exception e) {
             cb.onTerminado("Error: " + e.getMessage());
         } finally {
@@ -96,56 +114,34 @@ public class ManitosController {
             path.moveTo(x, yInicio);
             path.lineTo(x, yFin);
 
-            GestureDescription.StrokeDescription stroke = 
-                    new GestureDescription.StrokeDescription(path, 0, 400);
+            GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, 400);
             GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
-
             service.dispatchGesture(gesture, null, null);
 
-            // Esperamos 1.5s a que carguen los nuevos usuarios y seguimos
             handler.postDelayed(() -> ejecutarRonda(cb, enviados, alMenosUno || enviados > 0), 1500);
-
         } catch (Exception e) {
-            cb.onTerminado("Error al hacer scroll: " + e.getMessage());
+            cb.onTerminado("Error scroll: " + e.getMessage());
         }
     }
 
     private void tocarBoton(AccessibilityNodeInfo nodo) {
         if (nodo == null) return;
-        if (nodo.isClickable() && nodo.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            return;
-        }
+        if (nodo.isClickable() && nodo.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
         AccessibilityNodeInfo padre = nodo.getParent();
-        if (padre != null && padre.isClickable() && padre.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            return;
-        }
+        if (padre != null && padre.isClickable() && padre.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+        
         Rect caja = new Rect();
         nodo.getBoundsInScreen(caja);
         if (caja.centerX() > 0 && caja.centerY() > 0) {
-            Path path = new Path();
-            path.moveTo(caja.centerX(), caja.centerY());
-            GestureDescription.StrokeDescription stroke = 
-                    new GestureDescription.StrokeDescription(path, 0, 100);
-            GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
-            service.dispatchGesture(gesture, null, null);
+            hacerTap(caja.centerX(), caja.centerY());
         }
     }
 
-    private void hacerTapPorcentaje(float porcentajeX, float porcentajeY, Callback cb) {
-        handler.post(() -> {
-            try {
-                android.util.DisplayMetrics metrics = service.getResources().getDisplayMetrics();
-                int x = (int) (metrics.widthPixels * porcentajeX);
-                int y = (int) (metrics.heightPixels * porcentajeY);
-                Path path = new Path();
-                path.moveTo(x, y);
-                GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, 100);
-                GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
-                service.dispatchGesture(gesture, null, null);
-                handler.postDelayed(() -> cb.onTerminado("Tap OK"), 1500);
-            } catch (Exception e) {
-                cb.onTerminado("Error tap: " + e.getMessage());
-            }
-        });
+    private void hacerTap(int x, int y) {
+        Path path = new Path();
+        path.moveTo(x, y);
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(path, 0, 100);
+        GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+        service.dispatchGesture(gesture, null, null);
     }
 }
