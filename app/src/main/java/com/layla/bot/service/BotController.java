@@ -17,7 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BotController {
-    private static final long LATIDO_MS = 2000;
+    private static final long LATIDO_MS = 500; // Reacción rápida
     
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final AccessibilityService service;
@@ -29,19 +29,21 @@ public class BotController {
     private final AutoResponder cerebro;
     private final ManitosController dedos;
     private final BotEngine motorTexto;
-    private final ChatGateway chatGateway; // <-- NUEVO CAMPO
+    private final ChatGateway chatGateway;
     private final BubbleOverlay burbuja;
     private final ExecutorService hilo = Executors.newSingleThreadExecutor();
 
     private boolean destruido = false;
     private boolean leyendo = false;
     private boolean pausaLectura = false;
+    private boolean iaEnProceso = false; // 🔥 Evita el spam de mensajes
+    private long ultimaPantallaDesconocidaMs = 0;
 
     private final Runnable latido = new Runnable() {
         @Override
         public void run() {
             if (destruido) return;
-            if (autoActivo() && !pausaLectura) {
+            if (autoActivo() && !pausaLectura && !iaEnProceso) { // No leer si la IA está escribiendo
                 leerPantalla();
             }
             handler.postDelayed(this, LATIDO_MS);
@@ -55,10 +57,7 @@ public class BotController {
         ChatParser parser = new ChatParser();
         ChatReader reader = new ChatReader();
         ChatWriter writer = new ChatWriter(service, handler);
-        
-        // Guardamos la referencia al ChatGateway
         this.chatGateway = new AccessibilityChatGateway(service, reader, writer);
-        
         IaRepository ia = new IaRepository();
         ResponderUseCase responder = new ResponderUseCase(ia, new PromptBuilder(), chatGateway, handler);
         
@@ -73,22 +72,11 @@ public class BotController {
                 error -> setErrorBurbuja(error));
     }
 
-    public void iniciar() {
-        setEstado("Servicio iniciado.");
-        handler.postDelayed(latido, LATIDO_MS);
-    }
-
-    public void detener() {
-        destruido = true;
-        handler.removeCallbacks(latido);
-        hilo.shutdownNow();
-        burbuja.quitar();
-    }
-
+    public void iniciar() { setEstado("Servicio iniciado."); handler.postDelayed(latido, LATIDO_MS); }
+    public void detener() { destruido = true; handler.removeCallbacks(latido); hilo.shutdownNow(); burbuja.quitar(); }
     public void alEvento(AccessibilityEvent event) {}
     public void quitarBurbuja() { burbuja.quitar(); }
     public void reiniciar() { cerebro.reset(); }
-
     private boolean autoActivo() { return prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false); }
 
     private void leerPantalla() {
@@ -114,14 +102,30 @@ public class BotController {
             Decision d = cerebro.decidirChat(r.conversacion, r.nombre, ahora);
             
             if (d.tipo == Decision.Tipo.RESPONDER) {
-                motorTexto.procesar(r.conversacion, r.nombre, cuenta, token, msg -> setEstado("IA: " + msg));
+                iaEnProceso = true; // 🔥 Bloqueamos el bot para que no envíe otro mensaje
+                setEstado("IA escribiendo...");
+                motorTexto.procesar(r.conversacion, r.nombre, cuenta, token, msg -> {
+                    setEstado("IA: " + msg);
+                    iaEnProceso = false; // 🔥 Desbloqueamos al terminar
+                });
             } else if (d.tipo == Decision.Tipo.SALTAR) {
-                // Usamos la referencia directa al chatGateway
                 chatGateway.pulsarSiguienteChat(res -> setEstado("Saltando..."));
+            } else if (d.tipo == Decision.Tipo.SALIR_DEL_CHAT) {
+                setEstado("Saliendo del chat con Atrás...");
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                pausaLectura = true;
+                handler.postDelayed(() -> pausaLectura = false, 2000);
             } else {
                 setEstado(d.estado);
             }
 
+        } else if (r.tipo == PantallaTipo.DESCONOCIDA) {
+            // Si aparece un anuncio o pantalla rara, pulsamos Atrás
+            if (ahora - ultimaPantallaDesconocidaMs > 3000) {
+                setEstado("Pantalla desconocida. Pulsando Atrás...");
+                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                ultimaPantallaDesconocidaMs = ahora;
+            }
         } else {
             setEstado("Pantalla: " + r.tipo);
             Decision d = cerebro.decidirPantalla(r.tipo, r.hayBotonSiguiente);
@@ -129,29 +133,19 @@ public class BotController {
             if (d.tipo == Decision.Tipo.IR_A_MANITOS) {
                 pausaLectura = true;
                 setEstado("Navegando a manitos...");
-                dedos.irATabDescubrir(res -> {
-                    handler.postDelayed(() -> {
-                        pausaLectura = false;
-                        setEstado("Reanudando lectura...");
-                    }, 3000);
-                });
-                
+                dedos.irATabDescubrir(res -> handler.postDelayed(() -> pausaLectura = false, 3000));
             } else if (d.tipo == Decision.Tipo.LANZAR_RONDA_MANITOS) {
+                pausaLectura = true; // Pausamos mientras saludamos
                 setEstado("Lanzando ronda de manitos...");
-                dedos.lanzarRonda(res -> {
-                    setEstado("Ronda: " + res);
-                    cerebro.registrarRondaTerminada();
+                dedos.lanzarRonda(res -> { 
+                    setEstado("Ronda: " + res); 
+                    cerebro.registrarRondaTerminada(); 
+                    pausaLectura = false; // Reanudamos al terminar
                 });
-                
             } else if (d.tipo == Decision.Tipo.VOLVER_A_MENSAJES) {
                 pausaLectura = true;
                 setEstado("Volviendo a mensajes...");
-                dedos.irATabMensajes(res -> {
-                    handler.postDelayed(() -> {
-                        pausaLectura = false;
-                        setEstado("Reanudando lectura...");
-                    }, 3000);
-                });
+                dedos.irATabMensajes(res -> handler.postDelayed(() -> pausaLectura = false, 3000));
             } else {
                 setEstado(d.estado);
             }
