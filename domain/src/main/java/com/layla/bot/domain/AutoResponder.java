@@ -9,13 +9,12 @@ public class AutoResponder {
     public static final long MAX_RONDA_MS = 60000;
     public static final long ESPERA_TRAS_FALLAR_NAV_MS = 12000;
     public static final long ESPERA_SIN_ACCION_MS = 10000; 
-    public static final long REINTENTO_NAV_MS = 8000; // <-- FALTABA ESTA CONSTANTE
+    public static final long REINTENTO_NAV_MS = 8000;
 
     private final ChatParser chatParser;
     private volatile boolean esperandoRespuesta = false;
     private volatile long inicioEspera = 0;
     
-    // Memoria anti-spam
     private volatile String ultimoMensajeRespondido = null;
     private volatile String chatActual = null;
     private volatile long ultimaRespuestaMs = 0;
@@ -48,7 +47,6 @@ public class AutoResponder {
         List<Mensaje> mensajes = chatParser.parsear(conversacion);
         Mensaje ultimo = mensajes.isEmpty() ? null : mensajes.get(mensajes.size() - 1);
 
-        // 1. Si ya respondimos a este mensaje exacto, esperar o salir
         if (ultimo != null && ultimo.getTexto().equals(ultimoMensajeRespondido)) {
             if (ahoraMs - ultimaRespuestaMs > ESPERA_SIN_ACCION_MS) {
                 return Decision.salirDelChat("Ya respondí. Esperando 10s. Saliendo...");
@@ -67,7 +65,6 @@ public class AutoResponder {
             }
         }
 
-        // 2. Si el último mensaje es mío o no hay mensajes, salir rápido
         if (ultimo == null || !ultimo.esEntrante()) {
             if (sinAccionDesde == 0) sinAccionDesde = ahoraMs;
             if (ahoraMs - sinAccionDesde > ESPERA_SIN_ACCION_MS) {
@@ -76,7 +73,6 @@ public class AutoResponder {
             return Decision.nada("Esperando mensaje del usuario...", "");
         }
 
-        // 3. Responder y guardar en memoria
         sinAccionDesde = 0;
         ultimoMensajeRespondido = ultimo.getTexto();
         ultimaRespuestaMs = ahoraMs;
