@@ -13,6 +13,9 @@ import com.layla.bot.domain.*;
 import com.layla.bot.domain.port.ChatGateway;
 import com.layla.bot.ui.BubbleOverlay;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,7 +45,9 @@ public class BotController {
         @Override
         public void run() {
             if (destruido) return;
-            if (autoActivo() && !pausaLectura) {
+            // En modo espía el bot no actúa: solo se vuelca la pantalla
+            boolean espia = prefs.getBoolean(Config.K_MODO_ESPIA, false);
+            if (autoActivo() && !espia && !pausaLectura) {
                 leerPantalla();
             }
             handler.postDelayed(this, LATIDO_MS);
@@ -121,6 +126,7 @@ public class BotController {
     public void iniciar() {
         setEstado("Servicio iniciado. Esperando lectura...");
         prefs.registerOnSharedPreferenceChangeListener(listenerPrefs);
+        handler.postDelayed(() -> { if (!destruido) burbuja.crear(); }, 500);
         handler.postDelayed(latido, LATIDO_MS);
     }
 
@@ -176,6 +182,10 @@ public class BotController {
         long ahora = System.currentTimeMillis();
 
         if (r.tipo == PantallaTipo.CHAT) {
+            // Mantiene al día "Conversación visible" y "Último mensaje entrante" del panel
+            if (r.conversacion != null && !r.conversacion.isEmpty()) {
+                lecturaUseCase.procesar(r.conversacion);
+            }
             setEstado("Chat abierto con: " + r.nombre);
             Decision d = cerebro.decidirChat(r.conversacion, r.nombre, ahora);
             ejecutarDecision.ejecutar(d, r.conversacion, r.nombre, cuenta, token);
@@ -187,9 +197,12 @@ public class BotController {
     }
 
     private void setErrorBurbuja(String error) { store.mutar(b -> b.errorBurbuja(error != null ? error : "")); }
+
     private void setEstado(String estado) {
         android.util.Log.d("LaylaBot", estado);
-        store.mutar(b -> b.estado(estado));
+        final String hora = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
+        store.mutar(b -> b.estado(estado).diagnostico("tick · " + estado + " · " + hora));
     }
+
     private void actualizarBurbuja() { burbuja.actualizar(autoActivo(), cerebro.isEsperandoRespuesta()); }
 }
