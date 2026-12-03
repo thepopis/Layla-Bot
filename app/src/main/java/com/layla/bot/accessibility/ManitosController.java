@@ -7,11 +7,17 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ManitosController {
     private final AccessibilityService service;
     private final Handler handler;
+    
+    // Memoria para no saludar dos veces al mismo usuario
+    private final Set<String> yaTocados = new HashSet<>();
+    private int scrollsSinNuevos = 0;
 
     public interface Callback { void onTerminado(String resultado); }
 
@@ -20,9 +26,8 @@ public class ManitosController {
         this.handler = handler;
     }
 
-    // Navegación por barra inferior
-    public void irATabDescubrir(Callback cb) { tocarTabInferior(0, cb); } // Índice 0 = Casita
-    public void irATabMensajes(Callback cb) { tocarTabInferior(3, cb); }  // Índice 3 = Mensajes
+    public void irATabDescubrir(Callback cb) { tocarTabInferior(0, cb); }
+    public void irATabMensajes(Callback cb) { tocarTabInferior(3, cb); }
 
     private void tocarTabInferior(int indice, Callback cb) {
         handler.post(() -> {
@@ -33,10 +38,7 @@ public class ManitosController {
                 List<AccessibilityNodeInfo> contenedores = root.findAccessibilityNodeInfosByViewId(
                         Config.LAYLA_PKG + ":id/" + Config.ID_BOTTOM_NAV_CONTAINER);
                 
-                if (contenedores == null || contenedores.isEmpty()) {
-                    cb.onTerminado("No encuentro la barra inferior");
-                    return;
-                }
+                if (contenedores == null || contenedores.isEmpty()) { cb.onTerminado("No barra"); return; }
 
                 AccessibilityNodeInfo cont = contenedores.get(0);
                 if (cont.getChildCount() > indice) {
@@ -49,21 +51,25 @@ public class ManitosController {
                         return;
                     }
                 }
-                cb.onTerminado("No pude tocar el tab " + indice);
-            } catch (Exception e) {
-                cb.onTerminado("Error: " + e.getMessage());
-            }
+                cb.onTerminado("No pude tocar tab");
+            } catch (Exception e) { cb.onTerminado("Error: " + e.getMessage()); }
         });
     }
 
-    // Lógica de la ronda de saludos
     public void lanzarRonda(Callback cb) {
+        yaTocados.clear();
+        scrollsSinNuevos = 0;
         ejecutarRonda(cb, 0, false);
     }
 
     private void ejecutarRonda(Callback cb, int enviados, boolean alMenosUno) {
         if (enviados >= Config.MANITOS_POR_RONDA) {
             cb.onTerminado("Ronda completada: " + enviados + " saludos");
+            return;
+        }
+        
+        if (scrollsSinNuevos >= 3) {
+            cb.onTerminado("No hay más manitos nuevas en la lista");
             return;
         }
 
@@ -73,33 +79,74 @@ public class ManitosController {
         try {
             List<AccessibilityNodeInfo> listas = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_RECYCLE_HOME);
             AccessibilityNodeInfo lista = (listas != null && !listas.isEmpty()) ? listas.get(0) : null;
-
             if (lista == null) { cb.onTerminado("No estoy en manitos"); return; }
 
             List<AccessibilityNodeInfo> manos = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_IV_SAYHI);
             AccessibilityNodeInfo botonElegido = null;
+            String firmaElegida = null;
+
             if (manos != null) {
                 for (AccessibilityNodeInfo n : manos) {
                     if (n != null && n.isVisibleToUser()) {
-                        botonElegido = n;
-                        break;
+                        String firma = obtenerFirma(n);
+                        if (!yaTocados.contains(firma)) {
+                            botonElegido = n;
+                            firmaElegida = firma;
+                            break;
+                        }
                     }
                 }
             }
 
             if (botonElegido != null) {
-                // Hacemos clic en la mano
+                yaTocados.add(firmaElegida);
+                scrollsSinNuevos = 0; // Reiniciamos contador porque encontramos a alguien
+                
+                // Guardamos la posición exacta para no volver a tocar ahí si falla
+                Rect caja = new Rect();
+                botonElegido.getBoundsInScreen(caja);
+                
                 tocarBoton(botonElegido);
-                // Esperamos 3 segundos para que el botón cambie a chat y no entremos por error
-                handler.postDelayed(() -> hacerScrollArriba(lista, cb, enviados + 1, true), 3000);
+                
+                // Esperamos 600ms (tiempo justo para que Layla cambie la manito a chat)
+                handler.postDelayed(() -> {
+                    // Verificamos si se abrió un chat (porque Layla fue muy rápido)
+                    if (hayChatAbierto()) {
+                        // Si se abrió, pulsamos Atrás INMEDIATAMENTE
+                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                        handler.postDelayed(() -> hacerScrollArriba(lista, cb, enviados + 1, true), 800);
+                    } else {
+                        // Si no se abrió, solo hacemos scroll
+                        hacerScrollArriba(lista, cb, enviados + 1, true);
+                    }
+                }, 600);
             } else {
+                scrollsSinNuevos++;
                 hacerScrollArriba(lista, cb, enviados, alMenosUno);
             }
-        } catch (Exception e) {
-            cb.onTerminado("Error: " + e.getMessage());
-        } finally {
-            NodeUtils.recycle(root);
+        } catch (Exception e) { cb.onTerminado("Error: " + e.getMessage()); }
+        finally { NodeUtils.recycle(root); }
+    }
+
+    private String obtenerFirma(AccessibilityNodeInfo mano) {
+        AccessibilityNodeInfo padre = mano.getParent();
+        if (padre != null) {
+            List<AccessibilityNodeInfo> nombres = padre.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/tv_name");
+            if (nombres != null && !nombres.isEmpty()) {
+                CharSequence t = nombres.get(0).getText();
+                if (t != null) return t.toString();
+            }
         }
+        Rect r = new Rect();
+        mano.getBoundsInScreen(r);
+        return "Y" + r.top;
+    }
+
+    private boolean hayChatAbierto() {
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return false;
+        List<AccessibilityNodeInfo> cajas = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/et_msg");
+        return cajas != null && !cajas.isEmpty();
     }
 
     private void hacerScrollArriba(AccessibilityNodeInfo lista, Callback cb, int enviados, boolean alMenosUno) {
@@ -107,8 +154,8 @@ public class ManitosController {
             Rect caja = new Rect();
             lista.getBoundsInScreen(caja);
             int x = caja.centerX();
-            int yInicio = (int) (caja.bottom * 0.8);
-            int yFin = (int) (caja.top * 0.2);
+            int yInicio = (int) (caja.bottom * 0.7);
+            int yFin = (int) (caja.top * 0.3);
 
             Path path = new Path();
             path.moveTo(x, yInicio);
@@ -118,10 +165,8 @@ public class ManitosController {
             GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
             service.dispatchGesture(gesture, null, null);
 
-            handler.postDelayed(() -> ejecutarRonda(cb, enviados, alMenosUno || enviados > 0), 1500);
-        } catch (Exception e) {
-            cb.onTerminado("Error scroll: " + e.getMessage());
-        }
+            handler.postDelayed(() -> ejecutarRonda(cb, enviados, alMenosUno || enviados > 0), 1200);
+        } catch (Exception e) { cb.onTerminado("Error scroll"); }
     }
 
     private void tocarBoton(AccessibilityNodeInfo nodo) {
