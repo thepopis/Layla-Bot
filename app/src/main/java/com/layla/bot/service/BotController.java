@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
-import android.widget.Toast;
 
 import com.layla.bot.accessibility.*;
 import com.layla.bot.data.IaRepository;
@@ -30,6 +29,7 @@ public class BotController {
     private final AutoResponder cerebro;
     private final ManitosController dedos;
     private final BotEngine motorTexto;
+    private final ChatGateway chatGateway; // <-- NUEVO CAMPO
     private final BubbleOverlay burbuja;
     private final ExecutorService hilo = Executors.newSingleThreadExecutor();
 
@@ -55,15 +55,18 @@ public class BotController {
         ChatParser parser = new ChatParser();
         ChatReader reader = new ChatReader();
         ChatWriter writer = new ChatWriter(service, handler);
-        ChatGateway chat = new AccessibilityChatGateway(service, reader, writer);
+        
+        // Guardamos la referencia al ChatGateway
+        this.chatGateway = new AccessibilityChatGateway(service, reader, writer);
+        
         IaRepository ia = new IaRepository();
-        ResponderUseCase responder = new ResponderUseCase(ia, new PromptBuilder(), chat, handler);
+        ResponderUseCase responder = new ResponderUseCase(ia, new PromptBuilder(), chatGateway, handler);
         
         this.cerebro = new AutoResponder(parser);
         this.dedos = new ManitosController(service, handler);
         this.lecturaUseCase = new LecturaUseCase(parser, store);
         this.lector = new PantallaLector(service, reader);
-        this.motorTexto = new BotEngine(cerebro, chat, responder, new DatasetRecorder(service), ia, dedos);
+        this.motorTexto = new BotEngine(cerebro, chatGateway, responder, new DatasetRecorder(service), ia, dedos);
 
         burbuja = new BubbleOverlay(service, prefs,
                 activo -> { if (activo) cerebro.reset(); actualizarBurbuja(); },
@@ -113,7 +116,8 @@ public class BotController {
             if (d.tipo == Decision.Tipo.RESPONDER) {
                 motorTexto.procesar(r.conversacion, r.nombre, cuenta, token, msg -> setEstado("IA: " + msg));
             } else if (d.tipo == Decision.Tipo.SALTAR) {
-                motorTexto.getChatGateway().pulsarSiguienteChat(res -> setEstado("Saltando..."));
+                // Usamos la referencia directa al chatGateway
+                chatGateway.pulsarSiguienteChat(res -> setEstado("Saltando..."));
             } else {
                 setEstado(d.estado);
             }
@@ -129,7 +133,7 @@ public class BotController {
                     handler.postDelayed(() -> {
                         pausaLectura = false;
                         setEstado("Reanudando lectura...");
-                    }, 3000); // 3 segundos de pausa
+                    }, 3000);
                 });
                 
             } else if (d.tipo == Decision.Tipo.LANZAR_RONDA_MANITOS) {
@@ -146,7 +150,7 @@ public class BotController {
                     handler.postDelayed(() -> {
                         pausaLectura = false;
                         setEstado("Reanudando lectura...");
-                    }, 3000); // 3 segundos de pausa
+                    }, 3000);
                 });
             } else {
                 setEstado(d.estado);
