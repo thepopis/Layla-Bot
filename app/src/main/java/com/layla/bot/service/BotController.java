@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 
 import com.layla.bot.accessibility.AccessibilityChatGateway;
@@ -57,7 +56,6 @@ public class BotController {
     private boolean destruido = false;
     private boolean leyendo = false;
     private boolean lecturaPendiente = false;
-    private int lecturas = 0;
     private String ultimaAccion = "-";
 
     public BotController(AccessibilityService service) {
@@ -80,10 +78,7 @@ public class BotController {
 
         burbuja = new BubbleOverlay(service, prefs,
                 activo -> {
-                    if (activo) {
-                        botEngine.reset();
-                        setEstado("Bot encendido. Esperando lectura...");
-                    }
+                    if (activo) botEngine.reset();
                     actualizarBurbuja();
                 },
                 error -> setErrorBurbuja(error));
@@ -92,10 +87,8 @@ public class BotController {
     }
 
     public void iniciar() {
-        setEstado("Servicio BotController INICIADO.");
+        setEstado("Servicio iniciado.");
         prefs.registerOnSharedPreferenceChangeListener(listenerPrefs);
-        setErrorBurbuja("");
-        handler.postDelayed(() -> burbuja.crear(), 500);
         handler.postDelayed(latido, LATIDO_MS);
     }
 
@@ -113,9 +106,7 @@ public class BotController {
     public void alEvento(AccessibilityEvent event) { eventos.alRecibirEvento(event); }
     public void reiniciar() { botEngine.reset(); }
 
-    private boolean autoActivo() {
-        return prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
-    }
+    private boolean autoActivo() { return prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false); }
 
     private void alCambiarPrefs(SharedPreferences sp, String clave) {
         if (SecurePrefs.K_AUTO_ACTIVO.equals(clave)) {
@@ -158,19 +149,14 @@ public class BotController {
             }
             if (!r.leido) return;
 
-            lecturas++;
             String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
             String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-            
-            // ACTUALIZA EL TEXTO DE LA PANTALLA
-            setEstado("Lectura " + lecturas + " | Pantalla: " + r.tipo);
 
             if (r.tipo == PantallaTipo.CHAT) {
-                setEstado("Procesando chat (" + r.nombre + ")");
+                setEstado("Chat con " + r.nombre);
                 lecturaUseCase.procesar(r.conversacion);
                 botEngine.procesar(r.conversacion, r.nombre, cuenta, token,
                         mensaje -> {
-                            ultimaAccion = mensaje;
                             setEstado("Accion Chat: " + mensaje);
                             actualizarBurbuja();
                         });
@@ -179,24 +165,25 @@ public class BotController {
 
             if (!autoActivo()) return;
 
-            setEstado("Pantalla lista: " + r.tipo + " (esperando decision...)");
+            setEstado("Pantalla: " + r.tipo);
             botEngine.procesarPantalla(r.tipo, r.hayBotonSiguiente, cuenta, token,
                     mensaje -> {
-                        ultimaAccion = mensaje;
-                        // ACTUALIZA EL TEXTO PARA VER LA DECISIÓN
                         setEstado("Decision: " + mensaje);
                         actualizarBurbuja();
 
-                        if (mensaje.contains("navegando a manitos") || mensaje.contains("volviendo a mensajes")) {
+                        // 🔥 LA CLAVE: Pausamos la lectura hasta que la pantalla cambie
+                        if (mensaje.contains("Navegando a manitos") || mensaje.contains("Volviendo a mensajes")) {
                             leyendo = true; 
+                            // Hacemos la pausa, pero verificamos que el bot no se quede colgado
                             handler.postDelayed(() -> {
                                 leyendo = false;
-                            }, 3000);
+                                setEstado("Reanudando lectura tras navegacion...");
+                            }, 4000); // 4 segundos
                         }
                     });
 
         } catch (Exception e) {
-            setEstado("Error aplicar lectura: " + e);
+            setEstado("Error: " + e);
         }
     }
 
