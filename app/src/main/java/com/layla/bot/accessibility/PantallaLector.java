@@ -32,34 +32,32 @@ public class PantallaLector {
         AccessibilityNodeInfo root = null;
         try {
             root = service.getRootInActiveWindow();
-            if (root == null) { r.diagnostico = "sin ventana activa"; return r; }
+            if (root == null) { r.diagnostico = "sin ventana"; return r; }
             if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
-                r.diagnostico = "la ventana activa no es Layla";
+                r.diagnostico = "no es Layla";
                 return r;
             }
 
-            // 1. Comprobamos primero qué IDs contenedores están visibles
-            r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
-            
+            // 1. Verificamos si estamos en la pantalla de MANITOS
             if (tieneId(root, "recycleHome")) {
-                // Si vemos recycleHome, estamos en la lista de usuarios/manitos
                 r.tipo = PantallaTipo.BANDEJA_MANITOS;
-            } else if (tieneId(root, "cl_msg_content")) {
-                // Si vemos cl_msg_content, estamos en la lista de chats
+            } 
+            // 2. Verificamos si estamos en la BANDEJA DE MENSAJES
+            else if (tieneId(root, "cl_msg_content") || tieneId(root, "ll_next_unread")) {
                 r.tipo = PantallaTipo.BANDEJA_MENSAJES;
-            } else if (tieneId(root, "tv_nickname")) {
-                // Si vemos tv_nickname (nombre en el header), estamos dentro de un chat
+                r.hayBotonSiguiente = tieneId(root, "ll_next_unread");
+            } 
+            // 3. Verificamos si estamos DENTRO DE UN CHAT (buscando la caja de texto)
+            else if (tieneId(root, "et_msg") || tieneId(root, "tv_nickname")) {
                 r.tipo = PantallaTipo.CHAT;
                 r.conversacion = chatReader.leerConversacion(root);
                 r.nombre = chatReader.leerNombreUsuario(root);
-            } else {
+            } 
+            // 4. Si no es ninguna, es que estamos en otra pantalla
+            else {
                 r.tipo = PantallaTipo.DESCONOCIDA;
             }
 
-            if (r.tipo != PantallaTipo.CHAT) {
-                r.pantalla = chatReader.volcarPantalla(root);
-            }
-            
             r.leido = true;
         } catch (Exception e) {
             r.error = String.valueOf(e);
@@ -73,7 +71,6 @@ public class PantallaLector {
         List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + idCorto);
         try { 
             if (l == null || l.isEmpty()) return false;
-            // Verificamos que al menos uno sea visible
             for (AccessibilityNodeInfo n : l) {
                 if (n != null && n.isVisibleToUser()) return true;
             }
