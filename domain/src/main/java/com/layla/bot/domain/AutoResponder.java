@@ -12,6 +12,8 @@ public class AutoResponder {
     public static final long COOLDOWN_RONDA_MS = 45000;
     /** Si la ronda no avisa que terminó, se da por terminada pasado este tiempo. */
     public static final long MAX_RONDA_MS = 60000;
+    /** Dentro de un chat sin nada que responder: tiempo máximo antes de salir. */
+    public static final long ESPERA_SIN_ACCION_MS = 20000;
 
     private final ChatParser chatParser;
     private volatile boolean esperandoRespuesta = false;
@@ -25,6 +27,7 @@ public class AutoResponder {
     private volatile long inicioRondaMs = 0;
     private volatile long finRondaMs = 0;
     private volatile long ultimaNavMs = 0;            // último toque de navegación ordenado
+    private volatile long sinAccionDesde = 0;         // desde cuándo no hay nada que hacer en este chat
 
     public AutoResponder(ChatParser chatParser) {
         this.chatParser = chatParser;
@@ -39,6 +42,7 @@ public class AutoResponder {
             chatActual = nombreUsuario;
             esperandoRespuesta = false;
             ultimoMensajeRespondido = null;
+            sinAccionDesde = 0;
             rondaIniciada = false; // Al entrar a chat, la próxima visita a manitos empieza limpia
             rondaTerminada = false;
         }
@@ -58,9 +62,15 @@ public class AutoResponder {
         }
 
         if (ultimo == null || !ultimo.esEntrante()) {
+            // Nada que responder: no quedarse aquí para siempre
+            if (sinAccionDesde == 0) sinAccionDesde = ahoraMs;
+            if (ahoraMs - sinAccionDesde > ESPERA_SIN_ACCION_MS) {
+                return Decision.saltar("Nada que responder desde hace 20s. Saliendo del chat...", "");
+            }
             return Decision.nada("No hay mensajes nuevos de él.", "");
         }
 
+        sinAccionDesde = 0;
         ultimoMensajeRespondido = ultimo.getTexto();
         return Decision.responder("Respondiendo a: " + ultimo.getTexto(), "", ultimo.getTexto());
     }
@@ -68,6 +78,11 @@ public class AutoResponder {
     // Cerebro para BANDEJAS
     public Decision decidirPantalla(PantallaTipo tipo, boolean haySiguienteChat) {
         long ahora = reloj();
+
+        // Estamos en una bandeja: lo que se sabía del chat anterior ya no vale
+        if (tipo == PantallaTipo.BANDEJA_MANITOS || tipo == PantallaTipo.BANDEJA_MENSAJES) {
+            olvidarChat();
+        }
 
         if (tipo == PantallaTipo.BANDEJA_MANITOS) {
             if (!rondaIniciada) {
@@ -89,7 +104,11 @@ public class AutoResponder {
             rondaIniciada = false;
             rondaTerminada = false;
 
-            if (haySiguienteChat) return Decision.nada("Hay chats pendientes.", "");
+            if (haySiguienteChat) {
+                if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que abra el chat...", "");
+                ultimaNavMs = ahora;
+                return Decision.saltar("Hay chats pendientes: abriendo el siguiente...", "");
+            }
             if (ahora - finRondaMs < COOLDOWN_RONDA_MS) return Decision.nada("Esperando entre rondas de manitos...", "");
             // Reintenta cada REINTENTO_NAV_MS mientras la pantalla no cambie
             if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue manitos...", "");
@@ -98,6 +117,13 @@ public class AutoResponder {
         }
 
         return Decision.nada("Esperando...", "");
+    }
+
+    private void olvidarChat() {
+        esperandoRespuesta = false;
+        chatActual = null;
+        ultimoMensajeRespondido = null;
+        sinAccionDesde = 0;
     }
 
     /** Lo llama quien ejecuta la ronda cuando acaba. */
@@ -142,6 +168,7 @@ public class AutoResponder {
         inicioRondaMs = 0;
         finRondaMs = 0;
         ultimaNavMs = 0;
+        sinAccionDesde = 0;
     }
 
     public boolean isEsperandoRespuesta() { return esperandoRespuesta; }
