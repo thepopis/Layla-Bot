@@ -18,12 +18,12 @@ import java.util.concurrent.Executors;
 
 public class BotController {
     private static final long LATIDO_MS = 2000;
-    
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final AccessibilityService service;
     private final SharedPreferences prefs;
     private final BotStatusStore store = BotStatusStore.get();
-    
+
     private final PantallaLector lector;
     private final LecturaUseCase lecturaUseCase;
     private final AutoResponder cerebro;
@@ -36,6 +36,7 @@ public class BotController {
     private boolean destruido = false;
     private boolean leyendo = false;
     private boolean pausaLectura = false; // Bloquea la lectura mientras navega
+    private int genPausa = 0;             // Invalida temporizadores de pausa antiguos
 
     private final Runnable latido = new Runnable() {
         @Override
@@ -58,7 +59,7 @@ public class BotController {
         ChatGateway chat = new AccessibilityChatGateway(service, reader, writer);
         IaRepository ia = new IaRepository();
         ResponderUseCase responder = new ResponderUseCase(ia, new PromptBuilder(), chat, handler);
-        
+
         this.cerebro = new AutoResponder(parser);
         this.dedos = new ManitosController(service, handler);
         this.lecturaUseCase = new LecturaUseCase(parser, store);
@@ -81,23 +82,28 @@ public class BotController {
                     motorTexto.procesar(conv, nombre, cuenta, token, msg -> setEstado("IA: " + msg));
                     break;
                 case IR_A_MANITOS:
-                    pausaLectura = true;
+                    pausarLectura(15000);
                     setEstado("Navegando a manitos (Pausando lectura)...");
                     dedos.irATabDescubrir(res -> {
                         setEstado("En manitos. " + res);
-                        handler.postDelayed(() -> { pausaLectura = false; }, 3000);
+                        reanudarLectura(3000);
                     });
                     break;
                 case LANZAR_RONDA_MANITOS:
+                    pausarLectura(60000);
                     setEstado("Lanzando ronda de manitos...");
-                    dedos.lanzarRonda(res -> setEstado("Ronda: " + res));
+                    dedos.lanzarRonda(res -> {
+                        cerebro.registrarRondaTerminada();
+                        setEstado("Ronda: " + res);
+                        reanudarLectura(2000);
+                    });
                     break;
                 case VOLVER_A_MENSAJES:
-                    pausaLectura = true;
+                    pausarLectura(15000);
                     setEstado("Volviendo a mensajes (Pausando lectura)...");
                     dedos.irATabMensajes(res -> {
                         setEstado("En mensajes. " + res);
-                        handler.postDelayed(() -> { pausaLectura = false; }, 3000);
+                        reanudarLectura(3000);
                     });
                     break;
                 default:
@@ -138,6 +144,19 @@ public class BotController {
         }
     }
 
+    /** Pausa la lectura; si nadie la reanuda antes de maxMs, se libera sola. */
+    private void pausarLectura(long maxMs) {
+        pausaLectura = true;
+        final int gen = ++genPausa;
+        handler.postDelayed(() -> { if (gen == genPausa) pausaLectura = false; }, maxMs);
+    }
+
+    /** Reanuda la lectura dentro de enMs (cancela el límite anterior). */
+    private void reanudarLectura(long enMs) {
+        final int gen = ++genPausa;
+        handler.postDelayed(() -> { if (gen == genPausa) pausaLectura = false; }, enMs);
+    }
+
     private void leerPantalla() {
         if (leyendo) return;
         leyendo = true;
@@ -146,7 +165,7 @@ public class BotController {
             final PantallaLector.Lectura r = lector.leer();
             handler.post(() -> {
                 leyendo = false;
-                if (r.leido && !r.error.equals("null")) procesarLectura(r);
+                if (r.leido) procesarLectura(r);
             });
         });
     }
@@ -168,6 +187,9 @@ public class BotController {
     }
 
     private void setErrorBurbuja(String error) { store.mutar(b -> b.errorBurbuja(error != null ? error : "")); }
-    private void setEstado(String estado) { store.mutar(b -> b.estado(estado)); }
+    private void setEstado(String estado) {
+        android.util.Log.d("LaylaBot", estado);
+        store.mutar(b -> b.estado(estado));
+    }
     private void actualizarBurbuja() { burbuja.actualizar(autoActivo(), cerebro.isEsperandoRespuesta()); }
 }
