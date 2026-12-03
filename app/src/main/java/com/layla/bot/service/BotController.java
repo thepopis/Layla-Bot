@@ -21,7 +21,6 @@ import com.layla.bot.domain.PantallaTipo;
 import com.layla.bot.domain.PromptBuilder;
 import com.layla.bot.domain.port.ChatGateway;
 import com.layla.bot.ui.BubbleOverlay;
-import com.layla.bot.util.RadarBot; 
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -83,7 +82,7 @@ public class BotController {
                 activo -> {
                     if (activo) {
                         botEngine.reset();
-                        RadarBot.log(service, "Bot encendido por el usuario.");
+                        setEstado("Bot encendido. Esperando lectura...");
                     }
                     actualizarBurbuja();
                 },
@@ -93,19 +92,14 @@ public class BotController {
     }
 
     public void iniciar() {
-        RadarBot.log(service, "Servicio BotController INICIADO.");
+        setEstado("Servicio BotController INICIADO.");
         prefs.registerOnSharedPreferenceChangeListener(listenerPrefs);
         setErrorBurbuja("");
-        store.mutar(b -> b
-                .serviceActive(true)
-                .estado("Servicio conectado. Abre un chat en Layla.")
-                .diagnostico("esperando eventos de Layla"));
         handler.postDelayed(() -> burbuja.crear(), 500);
         handler.postDelayed(latido, LATIDO_MS);
     }
 
     public void detener() {
-        RadarBot.log(service, "Servicio BotController DETENIDO.");
         destruido = true;
         handler.removeCallbacks(latido);
         eventos.detener();
@@ -159,7 +153,6 @@ public class BotController {
         if (destruido) return;
         try {
             if (r.error != null) {
-                RadarBot.log(service, "ERROR al leer: " + r.error);
                 setEstado("Error al leer: " + r.error);
                 return;
             }
@@ -169,48 +162,45 @@ public class BotController {
             String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
             String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
             
-            RadarBot.log(service, "Lectura " + lecturas + " -> Pantalla: " + r.tipo + " | HaySiguiente: " + r.hayBotonSiguiente);
+            // ACTUALIZA EL TEXTO DE LA PANTALLA
+            setEstado("Lectura " + lecturas + " | Pantalla: " + r.tipo);
 
             if (r.tipo == PantallaTipo.CHAT) {
-                RadarBot.log(service, "Procesando chat abierto (" + r.nombre + ")");
+                setEstado("Procesando chat (" + r.nombre + ")");
                 lecturaUseCase.procesar(r.conversacion);
                 botEngine.procesar(r.conversacion, r.nombre, cuenta, token,
                         mensaje -> {
                             ultimaAccion = mensaje;
-                            RadarBot.log(service, "Accion Chat -> " + mensaje);
+                            setEstado("Accion Chat: " + mensaje);
                             actualizarBurbuja();
-                            diagnostico("auto");
                         });
                 return;
             }
 
             if (!autoActivo()) return;
 
-            RadarBot.log(service, "Enviando a BotEngine.procesarPantalla (tipo: " + r.tipo + ")");
+            setEstado("Pantalla lista: " + r.tipo + " (esperando decision...)");
             botEngine.procesarPantalla(r.tipo, r.hayBotonSiguiente, cuenta, token,
                     mensaje -> {
                         ultimaAccion = mensaje;
-                        RadarBot.log(service, "Accion Pantalla -> " + mensaje);
+                        // ACTUALIZA EL TEXTO PARA VER LA DECISIÓN
+                        setEstado("Decision: " + mensaje);
                         actualizarBurbuja();
-                        diagnostico("pantalla");
 
-                        if (mensaje.contains("navegando a manitos") || mensaje.contains("volviendo a mensajes") || mensaje.contains("tab descubrir")) {
+                        if (mensaje.contains("navegando a manitos") || mensaje.contains("volviendo a mensajes")) {
                             leyendo = true; 
-                            RadarBot.log(service, "PAUSA de 3 segundos por navegacion...");
                             handler.postDelayed(() -> {
                                 leyendo = false;
-                                RadarBot.log(service, "Fin de pausa, reanudando lectura.");
                             }, 3000);
                         }
                     });
 
         } catch (Exception e) {
-            RadarBot.log(service, "ERROR aplicar lectura: " + e);
+            setEstado("Error aplicar lectura: " + e);
         }
     }
 
     private void setErrorBurbuja(String error) { store.mutar(b -> b.errorBurbuja(error != null ? error : "")); }
     private void setEstado(String estado) { store.mutar(b -> b.estado(estado)); }
-    private void diagnostico(String detalle) { store.mutar(b -> b.diagnostico(detalle)); }
     private void actualizarBurbuja() { burbuja.actualizar(autoActivo(), botEngine.isEsperandoRespuesta()); }
 }
