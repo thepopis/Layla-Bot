@@ -18,19 +18,28 @@ public class ManitosController {
     }
 
     public void irATabDescubrir(Callback cb) {
-        // Calcula dinámicamente el 10% del ancho y el 95% del alto
         hacerTapPorcentaje(0.10f, 0.95f, cb); 
     }
 
     public void irATabMensajes(Callback cb) {
-        // Calcula dinámicamente el 70% del ancho y el 95% del alto
         hacerTapPorcentaje(0.70f, 0.95f, cb);
+    }
+
+    // 🔥 ESTE ES EL MÉTODO QUE FALTABA
+    public void lanzarRonda(Callback cb) {
+        ManitosRonda ronda = new ManitosRonda(
+                service, handler, 
+                Config.MANITOS_POR_RONDA, 
+                Config.ESPERA_ENTRE_MANITOS_MS);
+        
+        ronda.ejecutar((alMenosUna, motivo) -> {
+            cb.onTerminado(motivo);
+        });
     }
 
     private void hacerTapPorcentaje(float porcentajeX, float porcentajeY, Callback cb) {
         handler.post(() -> {
             try {
-                // Obtenemos el tamaño real de la pantalla de tu teléfono
                 DisplayMetrics metrics = service.getResources().getDisplayMetrics();
                 int x = (int) (metrics.widthPixels * porcentajeX);
                 int y = (int) (metrics.heightPixels * porcentajeY);
