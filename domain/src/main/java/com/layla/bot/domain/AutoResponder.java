@@ -8,7 +8,8 @@ public class AutoResponder {
     public static final long COOLDOWN_RONDA_MS = 45000;
     public static final long MAX_RONDA_MS = 60000;
     public static final long ESPERA_TRAS_FALLAR_NAV_MS = 12000;
-    public static final long ESPERA_SIN_ACCION_MS = 10000; // 10s para salir del chat
+    public static final long ESPERA_SIN_ACCION_MS = 10000; 
+    public static final long REINTENTO_NAV_MS = 8000; // <-- FALTABA ESTA CONSTANTE
 
     private final ChatParser chatParser;
     private volatile boolean esperandoRespuesta = false;
@@ -52,7 +53,7 @@ public class AutoResponder {
             if (ahoraMs - ultimaRespuestaMs > ESPERA_SIN_ACCION_MS) {
                 return Decision.salirDelChat("Ya respondí. Esperando 10s. Saliendo...");
             }
-            return Decision.esperar("Esperando que el usuario lea...");
+            return Decision.esperar("Esperando que el usuario lea...", "");
         }
 
         if (esperandoRespuesta) {
@@ -62,7 +63,7 @@ public class AutoResponder {
                 if (ahoraMs - inicioEspera > ESPERA_RESPUESTA_MS) {
                     return Decision.salirDelChat("Sin respuesta en 15s. Saliendo del chat...");
                 }
-                return Decision.esperar("Esperando respuesta...");
+                return Decision.esperar("Esperando respuesta...", "");
             }
         }
 
@@ -72,7 +73,7 @@ public class AutoResponder {
             if (ahoraMs - sinAccionDesde > ESPERA_SIN_ACCION_MS) {
                 return Decision.salirDelChat("No hay nada que responder. Saliendo...");
             }
-            return Decision.nada("Esperando mensaje del usuario...");
+            return Decision.nada("Esperando mensaje del usuario...", "");
         }
 
         // 3. Responder y guardar en memoria
