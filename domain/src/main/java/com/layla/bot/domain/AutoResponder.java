@@ -51,18 +51,18 @@ public class AutoResponder {
                 esperandoRespuesta = false;
             } else {
                 if (ahoraMs - inicioEspera > ESPERA_RESPUESTA_MS) {
-                    return Decision.saltar("Sin respuesta en 15s. Saliendo del chat...");
+                    return Decision.saltar("Sin respuesta en 15s. Saliendo del chat...", "");
                 }
-                return Decision.esperar("Esperando respuesta...");
+                return Decision.esperar("Esperando respuesta...", "");
             }
         }
 
         if (ultimo == null || !ultimo.esEntrante()) {
-            return Decision.nada("No hay mensajes nuevos de él.");
+            return Decision.nada("No hay mensajes nuevos de él.", "");
         }
 
         ultimoMensajeRespondido = ultimo.getTexto();
-        return Decision.responder("Respondiendo a: " + ultimo.getTexto(), ultimo.getTexto());
+        return Decision.responder("Respondiendo a: " + ultimo.getTexto(), "", ultimo.getTexto());
     }
 
     // Cerebro para BANDEJAS
@@ -74,14 +74,14 @@ public class AutoResponder {
                 rondaIniciada = true;
                 rondaTerminada = false;
                 inicioRondaMs = ahora;
-                return Decision.lanzarRondaManitos("Lanzando ronda de manitos...");
+                return Decision.lanzarRondaManitos("Lanzando ronda de manitos...", "");
             }
             boolean terminada = rondaTerminada || ahora - inicioRondaMs > MAX_RONDA_MS;
-            if (!terminada) return Decision.esperar("Ronda de manitos en curso...");
-            if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue la bandeja...");
+            if (!terminada) return Decision.esperar("Ronda de manitos en curso...", "");
+            if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue la bandeja...", "");
             ultimaNavMs = ahora;
             finRondaMs = ahora;
-            return Decision.volverAMensajes("Ronda terminada, volviendo a mensajes...");
+            return Decision.volverAMensajes("Ronda terminada, volviendo a mensajes...", "");
         }
 
         if (tipo == PantallaTipo.BANDEJA_MENSAJES) {
@@ -89,15 +89,15 @@ public class AutoResponder {
             rondaIniciada = false;
             rondaTerminada = false;
 
-            if (haySiguienteChat) return Decision.nada("Hay chats pendientes.");
-            if (ahora - finRondaMs < COOLDOWN_RONDA_MS) return Decision.nada("Esperando entre rondas de manitos...");
+            if (haySiguienteChat) return Decision.nada("Hay chats pendientes.", "");
+            if (ahora - finRondaMs < COOLDOWN_RONDA_MS) return Decision.nada("Esperando entre rondas de manitos...", "");
             // Reintenta cada REINTENTO_NAV_MS mientras la pantalla no cambie
-            if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue manitos...");
+            if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue manitos...", "");
             ultimaNavMs = ahora;
-            return Decision.irAManitos("Bandeja vacía. Yendo a manitos...");
+            return Decision.irAManitos("Bandeja vacía. Yendo a manitos...", "");
         }
 
-        return Decision.nada("Esperando...");
+        return Decision.nada("Esperando...", "");
     }
 
     /** Lo llama quien ejecuta la ronda cuando acaba. */
