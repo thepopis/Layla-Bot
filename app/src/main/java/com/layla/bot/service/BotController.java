@@ -40,6 +40,9 @@ public class BotController {
     private boolean leyendo = false;
     private boolean pausaLectura = false; // Bloquea la lectura mientras navega
     private int genPausa = 0;             // Invalida temporizadores de pausa antiguos
+    private boolean ultimaHayBoton = false; // ll_next_unread visible en la última lectura
+    private boolean ultimaEsChat = false;   // la última lectura fue un chat abierto
+    private int saltosSeguidos = 0;         // intentos de salir del chat sin que cambie la pantalla
 
     private final Runnable latido = new Runnable() {
         @Override
@@ -79,10 +82,26 @@ public class BotController {
 
         // Redirigimos las decisiones a nuestro nuevo Árbitro
         this.ejecutarDecision = (d, conv, nombre, cuenta, token) -> {
+            if (d.tipo != Decision.Tipo.SALTAR) saltosSeguidos = 0;
             switch (d.tipo) {
-                case SALTAR:
-                    chat.pulsarSiguienteChat(res -> setEstado("Saltando: " + res));
+                case SALTAR: {
+                    saltosSeguidos++;
+                    // 1.er intento: botón "siguiente chat" si se ve. Si no hay botón, o ya falló
+                    // una vez, se sale del chat con "atrás" (solo estando dentro de un chat).
+                    boolean usarSiguiente = ultimaHayBoton && (!ultimaEsChat || saltosSeguidos == 1);
+                    pausarLectura(8000);
+                    if (usarSiguiente) {
+                        setEstado("Pasando al siguiente chat...");
+                        chat.pulsarSiguienteChat(res -> setEstado("Siguiente chat: " + res));
+                    } else if (ultimaEsChat) {
+                        setEstado("Sin más chats pendientes: saliendo del chat (atrás)...");
+                        writer.pulsarAtras();
+                    } else {
+                        setEstado("Nada que pulsar en la bandeja.");
+                    }
+                    reanudarLectura(3500);
                     break;
+                }
                 case RESPONDER:
                     motorTexto.procesar(conv, nombre, cuenta, token, msg -> setEstado("IA: " + msg));
                     break;
@@ -180,6 +199,8 @@ public class BotController {
         String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
         String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
         long ahora = System.currentTimeMillis();
+        ultimaHayBoton = r.hayBotonSiguiente;
+        ultimaEsChat = (r.tipo == PantallaTipo.CHAT);
 
         if (r.tipo == PantallaTipo.CHAT) {
             // Mantiene al día "Conversación visible" y "Último mensaje entrante" del panel
