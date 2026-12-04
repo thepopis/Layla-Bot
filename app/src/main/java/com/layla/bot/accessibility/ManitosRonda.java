@@ -22,7 +22,58 @@ import java.util.Set;
 public class ManitosRonda {
     public interface Fin { void alTerminar(boolean alMenosUna, String motivo); }
 
-    private static final int MAX_SCROLLS_SIN_NUEVOS = 3;
+    /** Usuarios ya saludados, compartida entre rondas para no repetir el saludo. */
+    public static class Memoria {
+        private static final long CADUCA_MS = 6L * 60 * 60 * 1000;
+        private static final int MAX_FILAS = 150;
+        private final List<List<String>> filas = new ArrayList<>();
+        private long desdeMs = System.currentTimeMillis();
+        // Aspecto del botón antes y después de saludar, aprendido en marcha (el icono cambia al saludar)
+        private final Set<String> sigsSinSaludar = new HashSet<>();
+        private final Set<String> sigsSaludadas = new HashSet<>();
+
+        synchronized void verSinSaludar(String sig) { sigsSinSaludar.add(sig); }
+        synchronized boolean aprenderSaludada(String sigAntes, String sigDespues) {
+            if (sigAntes.equals(sigDespues) || sigsSinSaludar.contains(sigDespues)) return false;
+            return sigsSaludadas.add(sigDespues);
+        }
+        synchronized boolean esSigSaludada(String sig) { return sigsSaludadas.contains(sig); }
+        synchronized int sigsAprendidas() { return sigsSaludadas.size(); }
+
+        public synchronized boolean vacia() { return filas.isEmpty(); }
+        public synchronized int tamano() { return filas.size(); }
+
+        private void caducar() {
+            if (System.currentTimeMillis() - desdeMs > CADUCA_MS) { filas.clear(); desdeMs = System.currentTimeMillis(); }
+        }
+
+        /** Misma persona si coincide el primer texto (nombre) o al menos 2 textos no numéricos. */
+        synchronized boolean yaSaludada(List<String> textos) {
+            caducar();
+            if (textos.isEmpty()) return false;
+            for (List<String> f : filas) {
+                if (f.get(0).equals(textos.get(0))) return true;
+                int comunes = 0;
+                for (String t : textos) if (esDistintivo(t) && f.contains(t)) comunes++;
+                if (comunes >= 2) return true;
+            }
+            return false;
+        }
+
+        synchronized void anotar(List<String> textos) {
+            if (textos.isEmpty()) return;
+            filas.add(textos);
+            while (filas.size() > MAX_FILAS) filas.remove(0);
+        }
+
+        private static boolean esDistintivo(String t) {
+            return t.length() >= 3 && !t.matches("[\\d\\s.,:+\\-/%]+");
+        }
+    }
+
+    private static final int MAX_SCROLLS_SIN_NUEVOS = 6;
+    private static final int MAX_SUBIR = 8;
+    private static final long ESPERA_RECARGA_MS = 3500;
     private static final int MAX_ATRAS = 3;
     private static final int MAX_SIN_VENTANA = 5;
     private static final long ESPERA_SCROLL_MS = 1200;
@@ -33,7 +84,7 @@ public class ManitosRonda {
     private final Handler handler;
     private final int objetivo;
     private final long esperaEntreMs;
-    private final Set<String> yaTocados = new HashSet<>();
+    private final Memoria memoria;
     // Posiciones tocadas desde el último scroll: tras el saludo Layla cambia ese icono por uno
     // que abre el chat; tocar de nuevo el mismo sitio metería al bot en el chat.
     private final List<Rect> posicionesTocadas = new ArrayList<>();
@@ -46,8 +97,19 @@ public class ManitosRonda {
     private int atrasPulsados = 0;
     private int sinVentana = 0;
     private int clicksFallidos = 0;
+    private boolean preparada = false;
+    private Rect pendientePos = null;      // botón tocado en el paso anterior, por comprobar si cambió su aspecto
+    private String pendienteSig = null;
+    private String recarga = "no";
+    private int saltadasPorSig = 0, saltadasPorNombre = 0;
+    private int subidas = 0;
 
     public ManitosRonda(AccessibilityService service, Handler handler, int objetivo, long esperaEntreMs) {
+        this(service, handler, objetivo, esperaEntreMs, new Memoria());
+    }
+
+    public ManitosRonda(AccessibilityService service, Handler handler, int objetivo, long esperaEntreMs, Memoria memoria) {
+        this.memoria = memoria;
         this.service = service;
         this.handler = handler;
         this.objetivo = objetivo;
@@ -70,7 +132,7 @@ public class ManitosRonda {
 
     private void pasoInterno() {
         if (tocadas >= objetivo) { terminar("ronda completa"); return; }
-        if (++pasos > objetivo * 4 + 12) { terminar("demasiados pasos"); return; }
+        if (++pasos > objetivo * 4 + 24) { terminar("demasiados pasos"); return; }
 
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
         if (root == null) {
@@ -101,9 +163,40 @@ public class ManitosRonda {
             Rect cajaLista = new Rect();
             lista.getBoundsInScreen(cajaLista);
 
+            // Rondas posteriores: volver arriba y recargar la lista (deslizar hacia abajo)
+            if (!preparada && !memoria.vacia()) {
+                pasos--; // la preparación no cuenta como paso de la ronda
+                if (subidas < MAX_SUBIR && lista.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                    subidas++;
+                    handler.postDelayed(this::paso, 700);
+                    return;
+                }
+                preparada = true;
+                recarga = "subí " + subidas + " + deslizar";
+                deslizarAbajo(cajaLista);
+                handler.postDelayed(this::paso, ESPERA_RECARGA_MS);
+                return;
+            }
+            preparada = true;
+
             manos = root.findAccessibilityNodeInfosByViewId(Config.LAYLA_PKG + ":id/" + Config.ID_IV_SAYHI);
+
+            // ¿Cambió el aspecto del botón que acabo de tocar? Entonces ese aspecto significa "ya saludado".
+            if (pendientePos != null && manos != null) {
+                for (AccessibilityNodeInfo n : manos) {
+                    if (n == null) continue;
+                    Rect r0 = new Rect();
+                    n.getBoundsInScreen(r0);
+                    if (Math.abs(r0.centerX() - pendientePos.centerX()) < 12
+                            && Math.abs(r0.centerY() - pendientePos.centerY()) < 12) {
+                        memoria.aprenderSaludada(pendienteSig, sigNodo(n));
+                        break;
+                    }
+                }
+            }
+            pendientePos = null;
             AccessibilityNodeInfo elegida = null;
-            String firma = null;
+            List<String> firma = null;
             if (manos != null) {
                 for (AccessibilityNodeInfo n : manos) {
                     if (n == null || !n.isVisibleToUser() || !n.isEnabled()) continue;
@@ -111,8 +204,11 @@ public class ManitosRonda {
                     n.getBoundsInScreen(r);
                     if (!cajaLista.contains(r)) continue; // cortada por la barra inferior o el borde
                     if (yaTocadaPosicion(r)) continue; // mismo sitio: el icono ya cambió a "abrir chat"
-                    String f = firmaFila(n, r);
-                    if (yaTocados.contains(f)) continue;
+                    String sig = sigNodo(n);
+                    if (memoria.esSigSaludada(sig)) { saltadasPorSig++; continue; } // icono de "ya saludado"
+                    List<String> f = textosFila(n);
+                    if (memoria.yaSaludada(f)) { saltadasPorNombre++; continue; }
+                    memoria.verSinSaludar(sig);
                     elegida = n;
                     firma = f;
                     break;
@@ -120,10 +216,12 @@ public class ManitosRonda {
             }
 
             if (elegida != null) {
-                yaTocados.add(firma);
+                memoria.anotar(firma);
                 Rect cajaTocada = new Rect();
                 elegida.getBoundsInScreen(cajaTocada);
                 posicionesTocadas.add(cajaTocada);
+                pendientePos = cajaTocada;
+                pendienteSig = sigNodo(elegida);
                 scrollsSinNuevos = 0;
                 atrasPulsados = 0;
                 if (clickear(elegida)) {
@@ -150,6 +248,14 @@ public class ManitosRonda {
             NodeUtils.recycleAll(listas);
             NodeUtils.recycle(root);
         }
+    }
+
+    /** Aspecto del botón (clase, descripción, estado y tamaño): cambia cuando Layla cambia el icono. */
+    private String sigNodo(AccessibilityNodeInfo n) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        return n.getClassName() + "|" + n.getContentDescription() + "|" + n.isSelected() + n.isChecked()
+                + n.isClickable() + n.isFocusable() + n.isEnabled() + "|" + (r.right - r.left) + "x" + (r.bottom - r.top);
     }
 
     /** true si el botón está en (casi) el mismo sitio que uno ya tocado desde el último scroll. */
@@ -201,42 +307,59 @@ public class ManitosRonda {
         return service.dispatchGesture(g, null, null);
     }
 
-    /** Identifica la fila por el primer texto que aparece en ella (el nombre del usuario). */
-    private String firmaFila(AccessibilityNodeInfo mano, Rect caja) {
-        String texto = null;
+    /** Textos de la fila del usuario (nombre primero): se usan para reconocerlo en rondas posteriores. */
+    private List<String> textosFila(AccessibilityNodeInfo mano) {
+        List<String> textos = new ArrayList<>();
         AccessibilityNodeInfo nodo = mano.getParent();
-        for (int i = 0; i < 5 && nodo != null && texto == null; i++) {
-            texto = primerTexto(nodo, 0);
-            if (texto == null) {
+        for (int i = 0; i < 5 && nodo != null && textos.isEmpty(); i++) {
+            juntarTextos(nodo, 0, textos);
+            if (textos.isEmpty()) {
                 AccessibilityNodeInfo padre = nodo.getParent();
                 NodeUtils.recycle(nodo);
                 nodo = padre;
             }
         }
         if (nodo != null) NodeUtils.recycle(nodo);
-        return texto != null ? texto : "y" + caja.top;
+        return textos;
     }
 
-    private String primerTexto(AccessibilityNodeInfo nodo, int profundidad) {
-        if (nodo == null || profundidad > 4) return null;
+    private void juntarTextos(AccessibilityNodeInfo nodo, int profundidad, List<String> out) {
+        if (nodo == null || profundidad > 4 || out.size() >= 8) return;
         CharSequence t = nodo.getText();
-        if (t != null && t.toString().trim().length() > 0) return t.toString().trim();
+        if (t != null) {
+            String x = t.toString().trim();
+            if (x.length() > 0 && !out.contains(x)) out.add(x);
+        }
         for (int i = 0; i < nodo.getChildCount(); i++) {
             AccessibilityNodeInfo hijo = nodo.getChild(i);
             if (hijo == null) continue;
             try {
-                String r = primerTexto(hijo, profundidad + 1);
-                if (r != null) return r;
+                juntarTextos(hijo, profundidad + 1, out);
             } finally {
                 NodeUtils.recycle(hijo);
             }
         }
-        return null;
+    }
+
+    /** Desliza hacia abajo sobre la lista: Layla la recarga por completo. */
+    private void deslizarAbajo(Rect lista) {
+        int x = lista.centerX();
+        int y1 = lista.top + lista.height() / 4;
+        int y2 = lista.top + (lista.height() * 3) / 4;
+        Path path = new Path();
+        path.moveTo(x, y1);
+        path.lineTo(x, y2);
+        GestureDescription g = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 600))
+                .build();
+        service.dispatchGesture(g, null, null);
     }
 
     private void terminar(String motivo) {
         if (terminada) return;
         terminada = true;
-        if (fin != null) fin.alTerminar(tocadas > 0, tocadas + "/" + objetivo + " manitos · " + motivo);
+        if (fin != null) fin.alTerminar(tocadas > 0, tocadas + "/" + objetivo + " manitos · " + motivo
+                + " · [memoria=" + memoria.tamano() + " aspectos=" + memoria.sigsAprendidas()
+                + " salto(aspecto/nombre)=" + saltadasPorSig + "/" + saltadasPorNombre + " recarga=" + recarga + "]");
     }
 }
