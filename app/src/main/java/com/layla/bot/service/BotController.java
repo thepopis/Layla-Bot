@@ -124,6 +124,8 @@ public class BotController {
     /** Sale del chat: botón "siguiente chat" si se ve (salta a un chat con respuesta); si no, o si falla, Atrás. */
     private void salirDelChat() {
         saltosSeguidos++;
+        cerebro.nuevoChat(); // lo siguiente será otro chat: no arrastrar "ya respondí"
+        ultimoNombreChat = null;
         pausarLectura(8000);
         if (ultimaHayBoton && saltosSeguidos <= 2) {
             setEstado("Pasando al siguiente chat...");
