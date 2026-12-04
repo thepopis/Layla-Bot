@@ -35,6 +35,7 @@ public class AutoResponder {
     private volatile long ultimoSondeoMs = 0;
     private volatile int intentosResp = 0;
     private volatile String diagnosticoChat = "";
+    private volatile int tamanoAlResponder = 0;   // nº de mensajes que había al responder
 
     /** Resumen de lo que entendió del chat en la última lectura (para el panel de estado). */
     public String getDiagnosticoChat() { return diagnosticoChat; }
@@ -73,7 +74,10 @@ public class AutoResponder {
         diagnosticoChat = "msgs=" + mensajes.size() + (ultimo == null ? ""
                 : " último(" + (ultimo.esEntrante() ? "entrante" : "mío") + ")=" + recortar(ultimo.getTexto()));
 
-        if (ultimo != null && ultimo.getTexto().equals(ultimoMensajeRespondido)) {
+        // "Ya respondido" solo si es el mismo texto Y no han llegado mensajes nuevos desde entonces
+        // (otro usuario, o el mismo, puede escribir otra vez "hola").
+        if (ultimo != null && ultimo.getTexto().equals(ultimoMensajeRespondido)
+                && mensajes.size() <= tamanoAlResponder) {
             // Respondí pero el último mensaje sigue siendo suyo y no consta envío: reintento (máx. 2)
             if (ultimo.esEntrante() && !esperandoRespuesta && intentosResp < 2
                     && ahoraMs - ultimaRespuestaMs > 8000) {
@@ -110,6 +114,7 @@ public class AutoResponder {
         sinAccionDesde = 0;
         if (!ultimo.getTexto().equals(ultimoMensajeRespondido)) intentosResp = 0;
         ultimoMensajeRespondido = ultimo.getTexto();
+        tamanoAlResponder = mensajes.size();
         ultimaRespuestaMs = ahoraMs;
         return Decision.responder("Respondiendo a: " + ultimo.getTexto(), "", ultimo.getTexto());
     }
@@ -182,10 +187,14 @@ public class AutoResponder {
                 || t.matches("^[+\\-]\\d+$");
     }
 
+    /** Al salir de un chat: lo siguiente que se lea es un chat nuevo, aunque el nombre no cambie. */
+    public void nuevoChat() { olvidarChat(); }
+
     private void olvidarChat() {
         esperandoRespuesta = false;
         chatActual = null;
         ultimoMensajeRespondido = null;
+        tamanoAlResponder = 0;
         sinAccionDesde = 0;
         chatEsSondeo = false;
     }
