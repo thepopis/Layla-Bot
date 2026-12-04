@@ -32,6 +32,7 @@ public class ManitosRonda {
         private final Set<String> sigsSinSaludar = new HashSet<>();
         private final Set<String> sigsSaludadas = new HashSet<>();
 
+        synchronized void borrar() { filas.clear(); sigsSinSaludar.clear(); sigsSaludadas.clear(); desdeMs = System.currentTimeMillis(); }
         synchronized void verSinSaludar(String sig) { sigsSinSaludar.add(sig); }
         synchronized boolean aprenderSaludada(String sigAntes, String sigDespues) {
             if (sigAntes.equals(sigDespues) || sigsSinSaludar.contains(sigDespues)) return false;
@@ -104,8 +105,12 @@ public class ManitosRonda {
     private int saltadasPorSig = 0, saltadasPorNombre = 0;
     private int subidas = 0;
 
+    // Memoria común a todas las rondas, aunque quien las cree no pase una propia
+    private static final Memoria GLOBAL = new Memoria();
+    public static void olvidarTodo() { GLOBAL.borrar(); }
+
     public ManitosRonda(AccessibilityService service, Handler handler, int objetivo, long esperaEntreMs) {
-        this(service, handler, objetivo, esperaEntreMs, new Memoria());
+        this(service, handler, objetivo, esperaEntreMs, GLOBAL);
     }
 
     public ManitosRonda(AccessibilityService service, Handler handler, int objetivo, long esperaEntreMs, Memoria memoria) {
@@ -163,8 +168,8 @@ public class ManitosRonda {
             Rect cajaLista = new Rect();
             lista.getBoundsInScreen(cajaLista);
 
-            // Rondas posteriores: volver arriba y recargar la lista (deslizar hacia abajo)
-            if (!preparada && !memoria.vacia()) {
+            // Al llegar a la bandeja de saludos: volver arriba y recargar la lista (deslizar hacia abajo)
+            if (!preparada) {
                 pasos--; // la preparación no cuenta como paso de la ronda
                 if (subidas < MAX_SUBIR && lista.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
                     subidas++;
@@ -341,18 +346,22 @@ public class ManitosRonda {
         }
     }
 
-    /** Desliza hacia abajo sobre la lista: Layla la recarga por completo. */
+    /** Desliza hacia abajo sobre la lista, desde cerca de su borde superior: Layla la recarga por completo. */
     private void deslizarAbajo(Rect lista) {
         int x = lista.centerX();
-        int y1 = lista.top + lista.height() / 4;
-        int y2 = lista.top + (lista.height() * 3) / 4;
+        int y1 = lista.top + lista.height() / 8;
+        int y2 = lista.top + (lista.height() * 7) / 8;
         Path path = new Path();
         path.moveTo(x, y1);
         path.lineTo(x, y2);
         GestureDescription g = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(path, 0, 600))
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, 700))
                 .build();
-        service.dispatchGesture(g, null, null);
+        boolean enviado = service.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription d) { recarga += " (gesto ok)"; }
+            @Override public void onCancelled(GestureDescription d) { recarga += " (gesto cancelado)"; }
+        }, null);
+        if (!enviado) recarga += " (gesto rechazado)";
     }
 
     private void terminar(String motivo) {
