@@ -152,6 +152,7 @@ public class BotController {
             }
             setEstado("Chat: " + r.nombre);
             Decision d = cerebro.decidirChat(r.conversacion, r.nombre, ahora);
+            setEstado("Chat: " + r.nombre + " · " + cerebro.getDiagnosticoChat() + " · " + d.tipo);
 
             if (d.tipo == Decision.Tipo.RESPONDER) {
                 iaEnProceso = true; // Bloqueamos el bot para que no envíe otro mensaje
