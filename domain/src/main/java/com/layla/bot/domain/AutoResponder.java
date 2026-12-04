@@ -1,6 +1,7 @@
 package com.layla.bot.domain;
 
 import com.layla.bot.domain.model.Mensaje;
+import java.util.ArrayList;
 import java.util.List;
 
 public class AutoResponder {
@@ -32,6 +33,16 @@ public class AutoResponder {
     private volatile boolean sondeoPendiente = false;
     private volatile boolean chatEsSondeo = false;
     private volatile long ultimoSondeoMs = 0;
+    private volatile int intentosResp = 0;
+    private volatile String diagnosticoChat = "";
+
+    /** Resumen de lo que entendió del chat en la última lectura (para el panel de estado). */
+    public String getDiagnosticoChat() { return diagnosticoChat; }
+
+    private static String recortar(String t) {
+        String x = t.replace('\n', ' ').trim();
+        return x.length() > 40 ? x.substring(0, 40) + "…" : x;
+    }
 
     public AutoResponder(ChatParser chatParser) {
         this.chatParser = chatParser;
@@ -48,14 +59,28 @@ public class AutoResponder {
             rondaIniciada = false;
             rondaTerminada = false;
             ultimaOrdenManitosMs = 0;
+            intentosResp = 0;
             chatEsSondeo = sondeoPendiente;
             sondeoPendiente = false;
         }
 
-        List<Mensaje> mensajes = chatParser.parsear(conversacion);
+        // Se descartan textos que no son mensajes (p. ej. "+90 (Pagado)" bajo un mensaje de pago)
+        List<Mensaje> mensajes = new ArrayList<>();
+        for (Mensaje m : chatParser.parsear(conversacion)) {
+            if (m != null && m.getTexto() != null && !esRuido(m.getTexto())) mensajes.add(m);
+        }
         Mensaje ultimo = mensajes.isEmpty() ? null : mensajes.get(mensajes.size() - 1);
+        diagnosticoChat = "msgs=" + mensajes.size() + (ultimo == null ? ""
+                : " último(" + (ultimo.esEntrante() ? "entrante" : "mío") + ")=" + recortar(ultimo.getTexto()));
 
         if (ultimo != null && ultimo.getTexto().equals(ultimoMensajeRespondido)) {
+            // Respondí pero el último mensaje sigue siendo suyo y no consta envío: reintento (máx. 2)
+            if (ultimo.esEntrante() && !esperandoRespuesta && intentosResp < 2
+                    && ahoraMs - ultimaRespuestaMs > 8000) {
+                intentosResp++;
+                ultimaRespuestaMs = ahoraMs;
+                return Decision.responder("Reintentando responder a: " + ultimo.getTexto(), "", ultimo.getTexto());
+            }
             if (ahoraMs - ultimaRespuestaMs > ESPERA_SIN_ACCION_MS) {
                 return Decision.salirDelChat("Ya respondí. Esperando 10s. Saliendo...");
             }
@@ -83,6 +108,7 @@ public class AutoResponder {
         }
 
         sinAccionDesde = 0;
+        if (!ultimo.getTexto().equals(ultimoMensajeRespondido)) intentosResp = 0;
         ultimoMensajeRespondido = ultimo.getTexto();
         ultimaRespuestaMs = ahoraMs;
         return Decision.responder("Respondiendo a: " + ultimo.getTexto(), "", ultimo.getTexto());
@@ -148,6 +174,14 @@ public class AutoResponder {
         return Decision.nada("Esperando...", "");
     }
 
+    private static boolean esRuido(String texto) {
+        String t = texto.trim();
+        return t.isEmpty()
+                || t.matches("(?i)^[+\\-]?\\d+\\s*\\(?\\s*(pagado|paid)\\s*\\)?$")
+                || t.matches("(?i)^\\(?\\s*(pagado|paid)\\s*\\)?$")
+                || t.matches("^[+\\-]\\d+$");
+    }
+
     private void olvidarChat() {
         esperandoRespuesta = false;
         chatActual = null;
@@ -177,7 +211,7 @@ public class AutoResponder {
         esperandoRespuesta = false; inicioEspera = 0; ultimoMensajeRespondido = null; chatActual = null;
         rondaIniciada = false; rondaTerminada = false; inicioRondaMs = 0; finRondaMs = 0;
         ultimaNavMs = 0; sinAccionDesde = 0; ultimaOrdenManitosMs = 0;
-        sondeoHecho = false; sondeoPendiente = false; chatEsSondeo = false; ultimoSondeoMs = 0;
+        sondeoHecho = false; sondeoPendiente = false; chatEsSondeo = false; ultimoSondeoMs = 0; intentosResp = 0;
     }
 
     public boolean isEsperandoRespuesta() { return esperandoRespuesta; }
