@@ -10,11 +10,13 @@ public class AutoResponder {
     public static final long ESPERA_TRAS_FALLAR_NAV_MS = 12000;
     public static final long ESPERA_SIN_ACCION_MS = 10000; 
     public static final long REINTENTO_NAV_MS = 8000;
+    public static final long ESPERA_SONDEO_MS = 5000;    // en un chat de sondeo (vacío) se sale pronto
+    public static final long REPETIR_SONDEO_MS = 30000;  // cada cuánto se vuelve a sondear mientras dura el cooldown
 
     private final ChatParser chatParser;
     private volatile boolean esperandoRespuesta = false;
     private volatile long inicioEspera = 0;
-    
+
     private volatile String ultimoMensajeRespondido = null;
     private volatile String chatActual = null;
     private volatile long ultimaRespuestaMs = 0;
@@ -26,6 +28,10 @@ public class AutoResponder {
     private volatile long ultimaNavMs = 0;
     private volatile long sinAccionDesde = 0;
     private volatile long ultimaOrdenManitosMs = 0;
+    private volatile boolean sondeoHecho = false;
+    private volatile boolean sondeoPendiente = false;
+    private volatile boolean chatEsSondeo = false;
+    private volatile long ultimoSondeoMs = 0;
 
     public AutoResponder(ChatParser chatParser) {
         this.chatParser = chatParser;
@@ -42,6 +48,8 @@ public class AutoResponder {
             rondaIniciada = false;
             rondaTerminada = false;
             ultimaOrdenManitosMs = 0;
+            chatEsSondeo = sondeoPendiente;
+            sondeoPendiente = false;
         }
 
         List<Mensaje> mensajes = chatParser.parsear(conversacion);
@@ -67,7 +75,8 @@ public class AutoResponder {
 
         if (ultimo == null || !ultimo.esEntrante()) {
             if (sinAccionDesde == 0) sinAccionDesde = ahoraMs;
-            if (ahoraMs - sinAccionDesde > ESPERA_SIN_ACCION_MS) {
+            long limite = chatEsSondeo ? ESPERA_SONDEO_MS : ESPERA_SIN_ACCION_MS;
+            if (ahoraMs - sinAccionDesde > limite) {
                 return Decision.salirDelChat("No hay nada que responder. Saliendo...");
             }
             return Decision.nada("Esperando mensaje del usuario...", "");
@@ -98,6 +107,7 @@ public class AutoResponder {
             if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando que cargue la bandeja...", "");
             ultimaNavMs = ahora;
             finRondaMs = ahora;
+            sondeoHecho = false;
             return Decision.volverAMensajes("Ronda terminada, volviendo a mensajes...", "");
         }
 
@@ -115,7 +125,19 @@ public class AutoResponder {
                 return Decision.esperar("Esperando que Layla cargue la pantalla de manitos...", "");
             }
 
-            if (ahora - finRondaMs < COOLDOWN_RONDA_MS && finRondaMs > 0) {
+            boolean manitosListo = finRondaMs == 0 || ahora - finRondaMs >= COOLDOWN_RONDA_MS;
+            // Sin botón "siguiente chat": se entra a un chat real; dentro de cualquier chat aparece
+            // el botón y salta a uno con respuesta pendiente.
+            if (!sondeoHecho || (!manitosListo && ahora - ultimoSondeoMs >= REPETIR_SONDEO_MS)) {
+                if (ahora - ultimaNavMs < REINTENTO_NAV_MS) return Decision.esperar("Esperando antes de abrir un chat...", "");
+                ultimaNavMs = ahora;
+                ultimoSondeoMs = ahora;
+                sondeoHecho = true;
+                sondeoPendiente = true;
+                return Decision.abrir("Sin pendientes visibles: entrando a un chat para ver si hay respuestas...", "");
+            }
+
+            if (!manitosListo) {
                 return Decision.nada("Esperando entre rondas de manitos...", "");
             }
 
@@ -131,6 +153,7 @@ public class AutoResponder {
         chatActual = null;
         ultimoMensajeRespondido = null;
         sinAccionDesde = 0;
+        chatEsSondeo = false;
     }
 
     public void registrarRondaTerminada() { rondaTerminada = true; }
@@ -154,6 +177,7 @@ public class AutoResponder {
         esperandoRespuesta = false; inicioEspera = 0; ultimoMensajeRespondido = null; chatActual = null;
         rondaIniciada = false; rondaTerminada = false; inicioRondaMs = 0; finRondaMs = 0;
         ultimaNavMs = 0; sinAccionDesde = 0; ultimaOrdenManitosMs = 0;
+        sondeoHecho = false; sondeoPendiente = false; chatEsSondeo = false; ultimoSondeoMs = 0;
     }
 
     public boolean isEsperandoRespuesta() { return esperandoRespuesta; }
