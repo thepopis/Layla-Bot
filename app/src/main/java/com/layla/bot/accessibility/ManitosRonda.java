@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,6 +34,9 @@ public class ManitosRonda {
     private final int objetivo;
     private final long esperaEntreMs;
     private final Set<String> yaTocados = new HashSet<>();
+    // Posiciones tocadas desde el último scroll: tras el saludo Layla cambia ese icono por uno
+    // que abre el chat; tocar de nuevo el mismo sitio metería al bot en el chat.
+    private final List<Rect> posicionesTocadas = new ArrayList<>();
 
     private Fin fin;
     private boolean terminada = false;
@@ -106,6 +110,7 @@ public class ManitosRonda {
                     Rect r = new Rect();
                     n.getBoundsInScreen(r);
                     if (!cajaLista.contains(r)) continue; // cortada por la barra inferior o el borde
+                    if (yaTocadaPosicion(r)) continue; // mismo sitio: el icono ya cambió a "abrir chat"
                     String f = firmaFila(n, r);
                     if (yaTocados.contains(f)) continue;
                     elegida = n;
@@ -116,7 +121,11 @@ public class ManitosRonda {
 
             if (elegida != null) {
                 yaTocados.add(firma);
+                Rect cajaTocada = new Rect();
+                elegida.getBoundsInScreen(cajaTocada);
+                posicionesTocadas.add(cajaTocada);
                 scrollsSinNuevos = 0;
+                atrasPulsados = 0;
                 if (clickear(elegida)) {
                     tocadas++;
                 } else if (++clicksFallidos >= 3 && tocadas == 0) {
@@ -133,6 +142,7 @@ public class ManitosRonda {
                 return;
             }
             scrollsSinNuevos++;
+            posicionesTocadas.clear(); // al desplazar, las posiciones ya no valen
             lista.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
             handler.postDelayed(this::paso, ESPERA_SCROLL_MS);
         } finally {
@@ -140,6 +150,14 @@ public class ManitosRonda {
             NodeUtils.recycleAll(listas);
             NodeUtils.recycle(root);
         }
+    }
+
+    /** true si el botón está en (casi) el mismo sitio que uno ya tocado desde el último scroll. */
+    private boolean yaTocadaPosicion(Rect r) {
+        for (Rect t : posicionesTocadas) {
+            if (Math.abs(t.centerX() - r.centerX()) < 12 && Math.abs(t.centerY() - r.centerY()) < 12) return true;
+        }
+        return false;
     }
 
     private AccessibilityNodeInfo primeroVisible(List<AccessibilityNodeInfo> l) {
