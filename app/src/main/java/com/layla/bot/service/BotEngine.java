@@ -42,6 +42,16 @@ public class BotEngine {
         ejecutar(d, conv, nombreUsuario, cfAccount, cfToken, cb);
     }
 
+    /**
+     * Ejecuta una decisión que ya se tomó (p. ej. en BotController). Hay que usarlo en vez de
+     * procesar() cuando la decisión ya fue calculada: decidir() otra vez cambiaría el estado
+     * interno del AutoResponder y devolvería "esperar" en lugar de responder.
+     */
+    public void ejecutarYa(Decision d, String conversacion, String nombreUsuario,
+                           String cfAccount, String cfToken, Callback cb) {
+        ejecutar(d, conversacion != null ? conversacion : "", nombreUsuario, cfAccount, cfToken, cb);
+    }
+
     public void procesarPantalla(PantallaTipo tipo, boolean hayBotonSiguiente,
                                  String cfAccount, String cfToken,
                                  Callback cb) {
@@ -52,7 +62,7 @@ public class BotEngine {
 
     private void ejecutar(Decision d, String conv, String nombreUsuario,
                           String cfAccount, String cfToken, Callback cb) {
-        if (d.aviso != null) cb.onEstado(d.aviso);
+        if (d.aviso != null && !d.aviso.isEmpty()) cb.onEstado(d.aviso);
         cb.onEstado(d.estado);
 
         switch (d.tipo) {
