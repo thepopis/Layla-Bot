@@ -103,6 +103,10 @@ public class ManitosRonda {
     private String pendienteSig = null;
     private String recarga = "no";
     private int saltadasPorSig = 0, saltadasPorNombre = 0;
+    private int cartelesCerrados = 0;
+    private static final int MAX_CARTELES = 6;
+    // Botones que cierran carteles de Layla dejando seguir (p. ej. "Activa el permiso de ubicación")
+    private static final String[] BOTONES_CARTEL = { "Continúa enviando", "Continua enviando" };
     private int subidas = 0;
 
     // Memoria común a todas las rondas, aunque quien las cree no pase una propia
@@ -152,6 +156,14 @@ public class ManitosRonda {
         try {
             if (!Config.LAYLA_PKG.equals(String.valueOf(root.getPackageName()))) {
                 terminar("la ventana no es Layla");
+                return;
+            }
+
+            // Cartel encima (permiso de ubicación...): pulsar "Continúa enviando" antes de seguir
+            if (cerrarCartel(root)) {
+                pasos--;
+                if (++cartelesCerrados > MAX_CARTELES) { terminar("el cartel no se cierra"); return; }
+                handler.postDelayed(this::paso, 1500);
                 return;
             }
 
@@ -253,6 +265,23 @@ public class ManitosRonda {
             NodeUtils.recycleAll(listas);
             NodeUtils.recycle(root);
         }
+    }
+
+    /** Si hay un cartel con el botón "Continúa enviando", lo pulsa. Devuelve true si lo pulsó. */
+    private boolean cerrarCartel(AccessibilityNodeInfo root) {
+        for (String texto : BOTONES_CARTEL) {
+            List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText(texto);
+            try {
+                if (l == null) continue;
+                for (AccessibilityNodeInfo n : l) {
+                    if (n == null || !n.isVisibleToUser()) continue;
+                    if (clickear(n)) return true;
+                }
+            } finally {
+                NodeUtils.recycleAll(l);
+            }
+        }
+        return false;
     }
 
     /** Aspecto del botón (clase, descripción, estado y tamaño): cambia cuando Layla cambia el icono. */
@@ -369,6 +398,6 @@ public class ManitosRonda {
         terminada = true;
         if (fin != null) fin.alTerminar(tocadas > 0, tocadas + "/" + objetivo + " manitos · " + motivo
                 + " · [memoria=" + memoria.tamano() + " aspectos=" + memoria.sigsAprendidas()
-                + " salto(aspecto/nombre)=" + saltadasPorSig + "/" + saltadasPorNombre + " recarga=" + recarga + "]");
+                + " salto(aspecto/nombre)=" + saltadasPorSig + "/" + saltadasPorNombre + " recarga=" + recarga + " carteles=" + cartelesCerrados + "]");
     }
 }
