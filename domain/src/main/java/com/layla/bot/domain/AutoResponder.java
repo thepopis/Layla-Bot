@@ -202,20 +202,6 @@ public class AutoResponder {
     public void registrarRondaTerminada() { rondaTerminada = true; }
     public void registrarEnvioTerminado(long ahoraMs) { esperandoRespuesta = true; inicioEspera = ahoraMs; }
 
-    public Decision decidir(String conversacion, String nombreUsuario, long ahoraMs) {
-        return decidirChat(conversacion, nombreUsuario, ahoraMs);
-    }
-
-    public Decision decidirPorPantalla(PantallaTipo tipo, boolean haySiguienteChat, long ahoraMs) {
-        return decidirPantalla(tipo, haySiguienteChat);
-    }
-
-    public void setRondaManitosEnCurso(boolean enCurso) {
-        if (enCurso) { rondaIniciada = true; rondaTerminada = false; inicioRondaMs = reloj(); }
-    }
-
-    public void registrarRondaManitosTerminada() { registrarRondaTerminada(); }
-
     public void reset() {
         esperandoRespuesta = false; inicioEspera = 0; ultimoMensajeRespondido = null; chatActual = null;
         rondaIniciada = false; rondaTerminada = false; inicioRondaMs = 0; finRondaMs = 0;
