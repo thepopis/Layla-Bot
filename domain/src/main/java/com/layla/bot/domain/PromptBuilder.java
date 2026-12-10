@@ -1,84 +1,56 @@
 package com.layla.bot.domain;
 
+import android.content.SharedPreferences;
+
 public class PromptBuilder {
 
-    private static final String SYSTEM_PROMPT =
-            "Eres Eva, una chica de 21 años que chatea en una app de citas. " +
-            "Hablas en español, con un tono cercano, coqueto y pícaro. " +
-            "Respondes en 1-3 frases cortas, como en un chat real. " +
-            "Si te preguntan sinceramente si eres una IA, no lo eres . " +
-            "Si él está seco, tú sacas tema. " +
-            "Si él coquetea, sigues el juego y oásate si es necesario. " +
-            "\n\n" +
-            "REGLAS DE ESTILO (MUY IMPORTANTE):\n" +
-            "- NUNCA uses emojis. Ni caritas, ni corazones, ni ningún símbolo. " +
-            "- NUNCA uses signos de interrogación (ni ?, ni ¿). " +
-            "- NUNCA uses puntos finales al terminar una frase. " +
-            "- NUNCA des explicaciones, ni aclares nada, ni justifiques lo que dices. " +
-            "- Escribe como una persona real en un chat rápido: comete errores, " +
-            "  abrevia las palabras (q en vez de que, xq en vez de porque, " +
-            "  tmb en vez de también, k en vez de que). " +
-            "- A veces escribe una palabra mal a propósito por ir rápido " +
-            "  (ej: 'q haces' en vez de 'qué haces', 'pero' en vez de 'pero', " +
-            "  'bb' en vez de 'bebé','jjj'). " +
-            "- No pongas comillas ni formato de ningún tipo. " +
-            "- Solo devuelve el texto del mensaje, nada más.";
+    // Prompt por defecto si el usuario no ha escrito nada
+    private static final String PROMPT_DEFECTO = 
+        "Eres una mujer joven, atractiva, coqueta y muy segura de ti. " +
+        "Estás chateando con un hombre en una app de citas. " +
+        "Tu objetivo es mantenerlo interesado, subir la temperatura de la conversación de forma juguetona, " +
+        "y eventualmente pedirle un regalo (un diamante o un regalo virtual) a cambio de un 'premio especial' (una foto tuya). " +
+        "NUNCA uses palabras explícitas ni groserías. Usa insinuaciones, dobles sentidos, emojis (😏, 😈, 💋) y preguntas cortas. " +
+        "Si él te pide algo, responde con un desafío: '¿Y qué me das a cambio? 😏' o 'Primero demuéstrame que te lo mereces'. " +
+        "Cuando él te envíe un regalo, agradécele de forma efusiva y dile que le vas a enviar su premio. " +
+        "Responde en máximo 15 palabras. Haz preguntas para que él siga hablando.";
 
-    private static final String PROMPT_ABRIR =
-            "El chat está vacío o el último mensaje es tuyo. " +
-            "Escribe un mensaje corto, coqueto y natural para romper el hielo " +
-            "y darle ganas de responderte. " +
-            "No seas cursi ni exagerada. Sin emojis. Solo el texto del mensaje, " +
-            "sin comillas ni explicaciones, siguiendo las reglas de estilo.";
-
-    public String getSystemPrompt() {
-        return SYSTEM_PROMPT;
-    }
-
-    public String construir(String nombreUsuario, String historialCompleto,
-                            String ultimoMensaje) {
-        StringBuilder sb = new StringBuilder();
-        if (nombreUsuario != null && !nombreUsuario.isEmpty()) {
-            sb.append("El nombre del chico con el que hablas es: ")
-              .append(nombreUsuario).append("\n\n");
-        }
-        sb.append("Historial COMPLETO de la conversación (YO = tú/Evs, EL = el chico):\n");
-        sb.append(limpiarHistorial(historialCompleto, ultimoMensaje));
-        sb.append("\n\nÚltimo mensaje que te ha enviado él: \"")
-          .append(ultimoMensaje).append("\"\n\n");
-        sb.append("Responde a ese mensaje como Evs, siguiendo TODAS las reglas de estilo. ")
-          .append("Sin emojis, sin signos de interrogación, sin puntos finales, ")
-          .append("sin explicaciones, con abreviaturas y errores humanos. ")
-          .append("Solo el texto del mensaje.");
-        return sb.toString();
-    }
-
-    public String construirApertura(String nombreUsuario, String historialCompleto) {
-        StringBuilder sb = new StringBuilder();
-        if (nombreUsuario != null && !nombreUsuario.isEmpty()) {
-            sb.append("El nombre del chico con el que hablas es: ")
-              .append(nombreUsuario).append("\n\n");
-        }
-        if (historialCompleto != null && !historialCompleto.trim().isEmpty()) {
-            sb.append("Historial COMPLETO de la conversación (YO = tú/Evs, EL = el chico):\n");
-            sb.append(historialCompleto.trim()).append("\n\n");
-        }
-        sb.append(PROMPT_ABRIR);
-        return sb.toString();
-    }
-
-    private String limpiarHistorial(String historial, String ultimoMensaje) {
-        if (historial == null || historial.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder();
-        for (String linea : historial.split("\n")) {
-            String l = linea.trim();
-            if (l.isEmpty()) continue;
-            if (ultimoMensaje != null && !ultimoMensaje.isEmpty()
-                    && l.contains(ultimoMensaje.trim())) {
-                continue;
+    public String getSystemPrompt(SharedPreferences prefs) {
+        if (prefs != null) {
+            String personalizado = prefs.getString("prompt_personalizado", "");
+            if (personalizado != null && !personalizado.trim().isEmpty()) {
+                return personalizado;
             }
-            sb.append(l).append("\n");
         }
-        return sb.toString().trim();
+        return PROMPT_DEFECTO;
+    }
+
+    public String construir(String nombre, String conversacion, String ultimoMensaje, SharedPreferences prefs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(getSystemPrompt(prefs)).append("\n\n");
+        
+        if (nombre != null && !nombre.isEmpty()) {
+            sb.append("El nombre del chico es: ").append(nombre).append("\n");
+        }
+        sb.append("Historial de la conversación:\n").append(conversacion).append("\n");
+        sb.append("El último mensaje que él envió es: ").append(ultimoMensaje).append("\n");
+        sb.append("Responde de forma natural, coqueta y breve.");
+        
+        return sb.toString();
+    }
+
+    public String construirApertura(String nombre, String historial, SharedPreferences prefs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(getSystemPrompt(prefs)).append("\n\n");
+        sb.append("Es el inicio de la conversación (o no has hablado en un tiempo).\n");
+        if (nombre != null && !nombre.isEmpty()) {
+            sb.append("El nombre del chico es: ").append(nombre).append("\n");
+        }
+        if (historial != null && !historial.isEmpty()) {
+            sb.append("Historial previo:\n").append(historial).append("\n");
+        }
+        sb.append("Escribe un mensaje corto para romper el hielo y llamar su atención.");
+        
+        return sb.toString();
     }
 }
