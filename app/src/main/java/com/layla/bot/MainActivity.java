@@ -28,10 +28,11 @@ import com.layla.bot.accessibility.Config;
 import com.layla.bot.data.IaRepository;
 import com.layla.bot.data.SecurePrefs;
 import com.layla.bot.domain.PromptBuilder;
+import com.layla.bot.ui.AjustesActivity;
 import com.layla.bot.ui.ChatAdapter;
 import com.layla.bot.ui.MainUiState;
 import com.layla.bot.ui.MainViewModel;
-import com.layla.bot.util.RadarBot; // <--- IMPORT CORREGIDO
+import com.layla.bot.util.RadarBot;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -40,22 +41,13 @@ import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
-    private TextView aviso;
-    private TextView tvServicio;
-    private TextView tvEstado;
-    private TextView tvUltimo;
-    private TextView tvResultadoIa;
-    private TextView tvIaEstado;
-    private TextView tvChatVacio;
+    private TextView aviso, tvServicio, tvEstado, tvUltimo, tvResultadoIa, tvIaEstado, tvChatVacio;
     private RecyclerView rvChat;
     private ChatAdapter chatAdapter;
     private SwitchCompat swAuto;
 
     private SwitchCompat swEspia;
-    private Button btnVerDump;
-    private Button btnLimpiarDump;
-    private Button btnCompartirDump;
-    private Button btnVerRadar;
+    private Button btnVerDump, btnLimpiarDump, btnCompartirDump, btnVerRadar, btnConfigurar;
 
     private SharedPreferences prefs;
     private MainViewModel viewModel;
@@ -94,6 +86,7 @@ public class MainActivity extends AppCompatActivity {
         configurarSwitch();
         configurarModoEspia();
         configurarRadar();
+        configurarBotonAjustes();
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         viewModel.getUiState().observe(this, this::render);
@@ -133,7 +126,7 @@ public class MainActivity extends AppCompatActivity {
                 String resultado;
                 try {
                     PromptBuilder promptBuilder = new PromptBuilder();
-                    String systemPrompt = promptBuilder.getSystemPrompt();
+                    String systemPrompt = promptBuilder.getSystemPrompt(prefs);
                     String mensaje = "Saluda en una frase corta en español, "
                             + "siguiendo las reglas de estilo.";
                     String r = ia.generar(cuenta, token, systemPrompt, mensaje);
@@ -151,12 +144,8 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         actualizarEstadoIa();
-        if (swAuto != null) {
-            swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
-        }
-        if (swEspia != null) {
-            swEspia.setChecked(prefs.getBoolean(Config.K_MODO_ESPIA, false));
-        }
+        if (swAuto != null) swAuto.setChecked(prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false));
+        if (swEspia != null) swEspia.setChecked(prefs.getBoolean(Config.K_MODO_ESPIA, false));
     }
 
     private void configurarSwitch() {
@@ -189,15 +178,12 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
                 return;
             }
-
             TextView tv = new TextView(this);
             tv.setText(dump);
             tv.setTextSize(10);
             tv.setTextIsSelectable(true);
-
             ScrollView sv = new ScrollView(this);
             sv.addView(tv);
-
             new AlertDialog.Builder(this)
                     .setTitle("Volcado (" + dump.length() + " chars)")
                     .setView(sv)
@@ -205,12 +191,11 @@ public class MainActivity extends AppCompatActivity {
                         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         if (cm != null) {
                             cm.setPrimaryClip(ClipData.newPlainText("Layla dump", dump));
-                            Toast.makeText(this, "Copiado al portapapeles", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show();
                         }
                     })
                     .setNeutralButton("Compartir", (d, w) -> compartirDump())
-                    .setNegativeButton("Cerrar", null)
-                    .show();
+                    .setNegativeButton("Cerrar", null).show();
         });
 
         btnLimpiarDump = new Button(this);
@@ -238,15 +223,12 @@ public class MainActivity extends AppCompatActivity {
         btnVerRadar.setText("🛠️ Ver Radar del Bot (Logs)");
         btnVerRadar.setOnClickListener(v -> {
             String logs = RadarBot.leerTodo(this);
-
             TextView tv = new TextView(this);
             tv.setText(logs);
             tv.setTextSize(10);
             tv.setTextIsSelectable(true);
-
             ScrollView sv = new ScrollView(this);
             sv.addView(tv);
-
             new AlertDialog.Builder(this)
                     .setTitle("Radar del Bot")
                     .setView(sv)
@@ -261,45 +243,38 @@ public class MainActivity extends AppCompatActivity {
                         RadarBot.limpiar(this);
                         Toast.makeText(this, "Radar limpiado", Toast.LENGTH_SHORT).show();
                     })
-                    .setNegativeButton("Cerrar", null)
-                    .show();
+                    .setNegativeButton("Cerrar", null).show();
         });
 
         LinearLayout contenedor = buscarLinearLayoutRaiz();
-        if (contenedor != null) {
-            contenedor.addView(btnVerRadar);
-        } else {
-            ViewGroup root = findViewById(android.R.id.content);
-            if (root != null) root.addView(btnVerRadar);
-        }
+        if (contenedor != null) contenedor.addView(btnVerRadar);
+    }
+
+    private void configurarBotonAjustes() {
+        btnConfigurar = new Button(this);
+        btnConfigurar.setText("⚙️ Configurar Bot (Horario, Edad, Prompt)");
+        btnConfigurar.setOnClickListener(v -> startActivity(new Intent(this, AjustesActivity.class)));
+        
+        LinearLayout contenedor = buscarLinearLayoutRaiz();
+        if (contenedor != null) contenedor.addView(btnConfigurar);
     }
 
     private void compartirDump() {
         try {
             File f = new File(getFilesDir(), Config.ARCHIVO_DUMP);
             if (!f.exists() || f.length() == 0) {
-                Toast.makeText(this, "Volcado vacío o inexistente", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
                 return;
             }
-            android.net.Uri uri = FileProvider.getUriForFile(
-                    this,
-                    getPackageName() + ".fileprovider",
-                    f);
-
+            android.net.Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", f);
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("text/plain");
             i.putExtra(Intent.EXTRA_STREAM, uri);
-            i.putExtra(Intent.EXTRA_SUBJECT, "Layla dump");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-            if (f.length() < 50 * 1024) {
-                String texto = LaylaAccessibilityService.leerDump(this);
-                i.putExtra(Intent.EXTRA_TEXT, texto);
-            }
-
+            if (f.length() < 50 * 1024) i.putExtra(Intent.EXTRA_TEXT, LaylaAccessibilityService.leerDump(this));
             startActivity(Intent.createChooser(i, "Compartir volcado"));
         } catch (Exception e) {
-            Toast.makeText(this, "No se pudo compartir: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -311,10 +286,7 @@ public class MainActivity extends AppCompatActivity {
 
     private LinearLayout buscarLinearLayout(View v, int nivel) {
         if (v == null || nivel > 6) return null;
-        if (v instanceof LinearLayout) {
-            LinearLayout ll = (LinearLayout) v;
-            if (ll.getOrientation() == LinearLayout.VERTICAL) return ll;
-        }
+        if (v instanceof LinearLayout && ((LinearLayout) v).getOrientation() == LinearLayout.VERTICAL) return (LinearLayout) v;
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0; i < vg.getChildCount(); i++) {
@@ -327,15 +299,12 @@ public class MainActivity extends AppCompatActivity {
 
     private void render(MainUiState ui) {
         if (ui == null) return;
-
         boolean inactivo = !ui.serviceActive;
         aviso.setVisibility(inactivo ? View.VISIBLE : View.GONE);
         tvServicio.setText(inactivo ? "Servicio desconectado" : "Servicio conectado");
         tvServicio.setTextColor(inactivo ? 0xFFC0392B : 0xFF1E8E5A);
-
         tvEstado.setText(ui.estado.isEmpty() ? "—" : ui.estado);
         tvUltimo.setText(ui.ultimoEntrante.isEmpty() ? "—" : ui.ultimoEntrante);
-
         chatAdapter.submitList(ui.mensajes);
         boolean vacio = ui.mensajes.isEmpty();
         tvChatVacio.setVisibility(vacio ? View.VISIBLE : View.GONE);
