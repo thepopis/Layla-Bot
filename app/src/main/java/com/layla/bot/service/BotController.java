@@ -77,7 +77,7 @@ public class BotController {
         this.dedos = new ManitosController(service, handler);
         this.lecturaUseCase = new LecturaUseCase(parser, store);
         this.lector = new PantallaLector(service, reader);
-        this.motorTexto = new BotEngine(cerebro, chatGateway, responder, new DatasetRecorder(service), ia, dedos);
+        this.motorTexto = new BotEngine(cerebro, responder, new DatasetRecorder(service), ia);
 
         burbuja = new BubbleOverlay(service, prefs,
                 activo -> { if (activo) cerebro.reset(); actualizarBurbuja(); },
@@ -161,7 +161,7 @@ public class BotController {
                 iaDesdeMs = ahora;
                 setEstado("IA escribiendo...");
                 // Ejecuta LA MISMA decisión (no volver a decidir: el estado del AutoResponder ya cambió)
-                motorTexto.ejecutarYa(d, r.conversacion, r.nombre, cuenta, token, msg -> {
+                motorTexto.ejecutar(d, r.conversacion, r.nombre, cuenta, token, msg -> {
                     setEstado("IA: " + msg);
                     // Solo se libera al terminar el envío (o al fallar), no en los avisos intermedios
                     if (msg != null && msg.startsWith("IA respondió")) iaEnProceso = false;
