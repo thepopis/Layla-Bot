@@ -4,70 +4,89 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
+import android.widget.CompoundButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
-import com.layla.bot.accessibility.Config;
-import com.layla.bot.data.IaRepository;
-import com.layla.bot.data.SecurePrefs;
-import com.layla.bot.domain.PromptBuilder;
+import com.layla.bot.data.DumpRepository;
+import com.layla.bot.data.SettingsRepository;
+import com.layla.bot.databinding.ActivityMainBinding;
 import com.layla.bot.ui.AjustesActivity;
 import com.layla.bot.ui.ChatAdapter;
+import com.layla.bot.ui.IaTestState;
 import com.layla.bot.ui.MainUiState;
 import com.layla.bot.ui.MainViewModel;
 import com.layla.bot.util.RadarBot;
 
-import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
-    private TextView aviso, tvServicio, tvEstado, tvUltimo, tvResultadoIa, tvIaEstado, tvChatVacio;
-    private RecyclerView rvChat;
-    private ChatAdapter chatAdapter;
-    private SwitchCompat swAuto, swEspia;
-    private Button btnProbarIa;
+    /** Máximo de caracteres que se pintan en los diálogos (el copiado sí lleva todo). */
+    private static final int MAX_CHARS_DIALOGO = 30_000;
 
-    private SharedPreferences prefs;
+    private ActivityMainBinding binding;
+    private ChatAdapter chatAdapter;
     private MainViewModel viewModel;
-    private boolean probandoIa = false;
+    private SettingsRepository ajustes;
+    private DumpRepository dumps;
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private int ultimoTotalMensajes = 0;
+
+    private final CompoundButton.OnCheckedChangeListener alCambiarAuto = (boton, activo) -> {
+        ajustes.setAutoActivo(activo);
+        toast(activo ? R.string.resp_auto_on : R.string.resp_auto_off);
+    };
+
+    private final CompoundButton.OnCheckedChangeListener alCambiarEspia = (boton, activo) -> {
+        ajustes.setModoEspia(activo);
+        toast(activo ? R.string.modo_espia_on : R.string.modo_espia_off);
+    };
+
+    // ------------------------------------------------------------------
+    // Ciclo de vida
+    // ------------------------------------------------------------------
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Ideal: usar un tema Theme.*.NoActionBar y borrar esta línea.
         if (getSupportActionBar() != null) getSupportActionBar().hide();
-        setContentView(R.layout.activity_main);
 
-        prefs = SecurePrefs.get(this);
+        binding = ActivityMainBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
 
-        bindViews();
-        configurarRecyclerYFecha();
+        ajustes = new SettingsRepository(this);
+        dumps = new DumpRepository(this);
+
+        configurarChatYFecha();
         configurarListeners();
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         viewModel.getUiState().observe(this, this::render);
-
-        actualizarEstadoIa();
-        sincronizarSwitches();
+        viewModel.getIaTest().observe(this, this::renderIaTest);
+        // actualizarEstadoIa() y sincronizarSwitches() los ejecuta onResume, que siempre sigue a onCreate.
     }
 
     @Override
@@ -77,189 +96,159 @@ public class MainActivity extends AppCompatActivity {
         sincronizarSwitches();
     }
 
-    private void bindViews() {
-        aviso = findViewById(R.id.aviso);
-        tvServicio = findViewById(R.id.tv_servicio);
-        tvEstado = findViewById(R.id.tv_estado);
-        tvUltimo = findViewById(R.id.tv_ultimo);
-        tvResultadoIa = findViewById(R.id.tv_resultado_ia);
-        tvIaEstado = findViewById(R.id.tv_ia_estado);
-        tvChatVacio = findViewById(R.id.tv_chat_vacio);
-        rvChat = findViewById(R.id.rv_chat);
-        swAuto = findViewById(R.id.sw_auto);
-        swEspia = findViewById(R.id.sw_espia);
-        btnProbarIa = findViewById(R.id.btn_probar_ia);
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        io.shutdownNow();
+        binding = null;
     }
 
-    private void configurarRecyclerYFecha() {
-        TextView tvFecha = findViewById(R.id.tv_fecha);
-        if (tvFecha != null) {
-            tvFecha.setText(new SimpleDateFormat("d MMM yyyy", new Locale("es")).format(new Date()));
-        }
+    // ------------------------------------------------------------------
+    // Configuración de vistas
+    // ------------------------------------------------------------------
+
+    private void configurarChatYFecha() {
+        binding.tvFecha.setText(
+                new SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("es")).format(new Date()));
 
         chatAdapter = new ChatAdapter();
-        rvChat.setLayoutManager(new LinearLayoutManager(this));
-        rvChat.setAdapter(chatAdapter);
+        binding.rvChat.setLayoutManager(new LinearLayoutManager(this));
+        binding.rvChat.setAdapter(chatAdapter);
     }
 
     private void configurarListeners() {
-        Button btnAjustes = findViewById(R.id.btn_ajustes);
-        EditText etCfAccount = findViewById(R.id.et_cf_account);
-        EditText etCfToken = findViewById(R.id.et_cf_token);
-        Button btnGuardarKey = findViewById(R.id.btn_guardar_key);
-
-        Button btnVerDump = findViewById(R.id.btn_ver_dump);
-        Button btnLimpiarDump = findViewById(R.id.btn_limpiar_dump);
-        Button btnCompartirDump = findViewById(R.id.btn_compartir_dump);
-        Button btnVerRadar = findViewById(R.id.btn_ver_radar);
-        Button btnConfigurar = findViewById(R.id.btn_configurar);
-
-        View.OnClickListener abrirAccesibilidad = v ->
+        View.OnClickListener abrirAccesibilidad = v -> {
+            try {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        btnAjustes.setOnClickListener(abrirAccesibilidad);
-        aviso.setOnClickListener(abrirAccesibilidad);
+            } catch (Exception e) {
+                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        };
+        binding.btnAjustes.setOnClickListener(abrirAccesibilidad);
+        binding.aviso.setOnClickListener(abrirAccesibilidad);
 
-        swAuto.setOnCheckedChangeListener((boton, activo) -> {
-            if (activo == prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false)) return;
-            prefs.edit().putBoolean(SecurePrefs.K_AUTO_ACTIVO, activo).apply();
-            Toast.makeText(
-                    this,
-                    activo ? "Respuesta automática ACTIVADA" : "Respuesta automática apagada",
-                    Toast.LENGTH_SHORT
-            ).show();
+        binding.btnGuardarKey.setOnClickListener(v -> guardarClavesIa());
+        binding.btnProbarIa.setOnClickListener(v -> viewModel.probarIa());
+
+        binding.btnVerDump.setOnClickListener(v -> mostrarDialogoVolcado());
+        binding.btnLimpiarDump.setOnClickListener(v -> {
+            io.execute(dumps::limpiar);
+            toast(R.string.volcado_borrado);
         });
+        binding.btnCompartirDump.setOnClickListener(v -> compartirDump());
 
-        swEspia.setOnCheckedChangeListener((boton, activo) -> {
-            if (activo == prefs.getBoolean(Config.K_MODO_ESPIA, false)) return;
-            prefs.edit().putBoolean(Config.K_MODO_ESPIA, activo).apply();
-            Toast.makeText(
-                    this,
-                    activo ? "Modo espía ACTIVADO (bot no actúa)" : "Modo espía apagado",
-                    Toast.LENGTH_SHORT
-            ).show();
-        });
-
-        btnGuardarKey.setOnClickListener(v -> guardarClavesIa(etCfAccount, etCfToken));
-        btnProbarIa.setOnClickListener(v -> probarConexionIa());
-
-        btnVerDump.setOnClickListener(v -> mostrarDialogoVolcado());
-        btnLimpiarDump.setOnClickListener(v -> {
-            LaylaAccessibilityService.limpiarDump(this);
-            Toast.makeText(this, "Volcado borrado", Toast.LENGTH_SHORT).show();
-        });
-        btnCompartirDump.setOnClickListener(v -> compartirDump());
-
-        btnVerRadar.setOnClickListener(v -> mostrarDialogoRadar());
-        btnConfigurar.setOnClickListener(v ->
+        binding.btnVerRadar.setOnClickListener(v -> mostrarDialogoRadar());
+        binding.btnConfigurar.setOnClickListener(v ->
                 startActivity(new Intent(this, AjustesActivity.class)));
     }
 
-    private void sincronizarSwitches() {
-        if (swAuto != null) {
-            boolean auto = prefs.getBoolean(SecurePrefs.K_AUTO_ACTIVO, false);
-            if (swAuto.isChecked() != auto) swAuto.setChecked(auto);
-        }
-        if (swEspia != null) {
-            boolean espia = prefs.getBoolean(Config.K_MODO_ESPIA, false);
-            if (swEspia.isChecked() != espia) swEspia.setChecked(espia);
-        }
+    /** Cambia el estado del switch sin disparar el listener (evita el parche de comparar con prefs). */
+    private void setCheckedSilencioso(CompoundButton boton, boolean valor,
+                                      CompoundButton.OnCheckedChangeListener listener) {
+        boton.setOnCheckedChangeListener(null);
+        boton.setChecked(valor);
+        boton.setOnCheckedChangeListener(listener);
     }
 
-    private void guardarClavesIa(EditText etCfAccount, EditText etCfToken) {
-        String cuenta = etCfAccount.getText().toString().trim();
-        String token = etCfToken.getText().toString().trim();
+    private void sincronizarSwitches() {
+        setCheckedSilencioso(binding.swAuto, ajustes.isAutoActivo(), alCambiarAuto);
+        setCheckedSilencioso(binding.swEspia, ajustes.isModoEspia(), alCambiarEspia);
+    }
+
+    // ------------------------------------------------------------------
+    // IA
+    // ------------------------------------------------------------------
+
+    private void guardarClavesIa() {
+        String cuenta = binding.etCfAccount.getText().toString().trim();
+        String token = binding.etCfToken.getText().toString().trim();
 
         if (cuenta.isEmpty() && token.isEmpty()) {
-            Toast.makeText(this, "Pega primero el Account ID o el Token", Toast.LENGTH_SHORT).show();
+            toast(R.string.falta_datos_cf);
+            return;
+        }
+        if (!cuenta.isEmpty() && !SettingsRepository.esCuentaValida(cuenta)) {
+            toast(R.string.cuenta_invalida);
             return;
         }
 
-        SharedPreferences.Editor ed = prefs.edit();
-        if (!cuenta.isEmpty()) ed.putString(SecurePrefs.K_CF_ACCOUNT, cuenta);
-        if (!token.isEmpty()) ed.putString(SecurePrefs.K_CF_TOKEN, token);
-        ed.apply();
-
-        etCfAccount.setText("");
-        etCfToken.setText("");
+        ajustes.guardarCredenciales(cuenta, token);
+        binding.etCfAccount.setText("");
+        binding.etCfToken.setText("");
         actualizarEstadoIa();
-        Toast.makeText(this, "Guardado", Toast.LENGTH_SHORT).show();
+        toast(R.string.guardado);
     }
 
-    private void probarConexionIa() {
-        if (probandoIa) return;
-
-        String cuenta = prefs.getString(SecurePrefs.K_CF_ACCOUNT, "");
-        String token = prefs.getString(SecurePrefs.K_CF_TOKEN, "");
-        if (cuenta.isEmpty() || token.isEmpty()) {
-            Toast.makeText(this, "Guarda primero Account ID y Token de Cloudflare", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        probandoIa = true;
-        btnProbarIa.setEnabled(false);
-        tvResultadoIa.setText("Probando... (puede tardar si la conexión está lenta)");
-
-        new Thread(() -> {
-            IaRepository ia = new IaRepository();
-            String resultado;
-            try {
-                PromptBuilder promptBuilder = new PromptBuilder();
-                String systemPrompt = promptBuilder.getSystemPrompt(prefs);
-                String mensaje = "Saluda en una frase corta en español, siguiendo las reglas de estilo.";
-                String r = ia.generar(cuenta, token, systemPrompt, mensaje);
-                String textoRespuesta = r != null ? r.trim() : "";
-                resultado = "[" + ia.getUltimoProveedor() + "] " + textoRespuesta;
-            } catch (Exception e) {
-                String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                resultado = "Error: " + msg;
-            }
-
-            final String salidaFinal = resultado;
-            runOnUiThread(() -> {
-                probandoIa = false;
-                if (isFinishing() || isDestroyed()) return;
-                btnProbarIa.setEnabled(true);
-                tvResultadoIa.setText(salidaFinal);
-            });
-        }).start();
+    private void actualizarEstadoIa() {
+        String estado = getString(ajustes.tieneCredencialesIa() ? R.string.guardado_marca : R.string.falta);
+        binding.tvIaEstado.setText(getString(R.string.cloudflare_estado, estado));
     }
+
+    private void renderIaTest(IaTestState estado) {
+        if (estado == null) return;
+        binding.btnProbarIa.setEnabled(!estado.ejecutando);
+        if (!estado.texto.isEmpty()) binding.tvResultadoIa.setText(estado.texto);
+    }
+
+    // ------------------------------------------------------------------
+    // Diálogos (lecturas de archivo siempre fuera del hilo principal)
+    // ------------------------------------------------------------------
 
     private void mostrarDialogoVolcado() {
-        String dump = LaylaAccessibilityService.leerDump(this);
-        if (TextUtils.isEmpty(dump)) {
-            Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        mostrarDialogoTexto(
-                "Volcado (" + dump.length() + " chars)",
-                dump,
-                "Layla dump",
-                () -> LaylaAccessibilityService.limpiarDump(this),
-                true
-        );
+        io.execute(() -> {
+            String dump = dumps.leer();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (TextUtils.isEmpty(dump)) {
+                    toast(R.string.volcado_vacio);
+                    return;
+                }
+                mostrarDialogoTexto(
+                        getString(R.string.volcado_titulo, dump.length()),
+                        dump,
+                        getString(R.string.etiqueta_volcado),
+                        () -> io.execute(dumps::limpiar),
+                        this::compartirDump
+                );
+            });
+        });
     }
 
     private void mostrarDialogoRadar() {
-        String logs = RadarBot.leerTodo(this);
-        mostrarDialogoTexto(
-                "Radar del Bot",
-                TextUtils.isEmpty(logs) ? "El radar está vacío." : logs,
-                "Logs Layla Bot",
-                () -> RadarBot.limpiar(this),
-                false
-        );
+        io.execute(() -> {
+            String logs = RadarBot.leerTodo(this);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                mostrarDialogoTexto(
+                        getString(R.string.radar_titulo),
+                        TextUtils.isEmpty(logs) ? getString(R.string.radar_vacio) : logs,
+                        getString(R.string.etiqueta_logs),
+                        () -> io.execute(() -> RadarBot.limpiar(this)),
+                        null
+                );
+            });
+        });
     }
 
+    /**
+     * @param alLimpiar   acción del botón neutral (null = sin botón)
+     * @param alCompartir acción del botón negativo; si es null el botón es "Cerrar"
+     */
     private void mostrarDialogoTexto(String titulo,
                                      String contenido,
                                      String etiquetaCopia,
                                      Runnable alLimpiar,
-                                     boolean incluirCompartir) {
+                                     Runnable alCompartir) {
+        String visible = contenido.length() > MAX_CHARS_DIALOGO
+                ? "…\n" + contenido.substring(contenido.length() - MAX_CHARS_DIALOGO)
+                : contenido;
+
         TextView tv = new TextView(this);
-        tv.setText(contenido);
-        tv.setTextSize(10.5f);
+        tv.setText(visible);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         tv.setTextIsSelectable(true);
-        int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        int pad = (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, 12, getResources().getDisplayMetrics());
         tv.setPadding(pad, pad, pad, pad);
 
         ScrollView sv = new ScrollView(this);
@@ -268,67 +257,81 @@ public class MainActivity extends AppCompatActivity {
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(titulo)
                 .setView(sv)
-                .setPositiveButton("Copiar todo", (d, w) -> {
-                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) {
-                        cm.setPrimaryClip(ClipData.newPlainText(etiquetaCopia, contenido));
-                        Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Cerrar", null);
+                .setPositiveButton(R.string.copiar_todo, (d, w) -> copiar(etiquetaCopia, contenido))
+                .setNegativeButton(
+                        alCompartir != null ? R.string.compartir : R.string.cerrar,
+                        (d, w) -> { if (alCompartir != null) alCompartir.run(); });
 
         if (alLimpiar != null) {
-            builder.setNeutralButton("Limpiar", (d, w) -> {
+            builder.setNeutralButton(R.string.limpiar, (d, w) -> {
                 alLimpiar.run();
-                Toast.makeText(this, "Limpiado", Toast.LENGTH_SHORT).show();
+                toast(R.string.limpiado);
             });
         }
-
-        if (incluirCompartir) {
-            builder.setNeutralButton("Compartir", (d, w) -> compartirDump());
-        }
-
         builder.show();
+    }
+
+    private void copiar(String etiqueta, String contenido) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        cm.setPrimaryClip(ClipData.newPlainText(etiqueta, contenido));
+        toast(R.string.copiado);
     }
 
     private void compartirDump() {
         try {
-            File f = new File(getFilesDir(), Config.ARCHIVO_DUMP);
-            if (!f.exists() || f.length() == 0) {
-                Toast.makeText(this, "Volcado vacío", Toast.LENGTH_SHORT).show();
+            if (dumps.estaVacio()) {
+                toast(R.string.volcado_vacio);
                 return;
             }
-            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", f);
+            Uri uri = FileProvider.getUriForFile(
+                    this, getPackageName() + ".fileprovider", dumps.archivo());
             Intent intent = new Intent(Intent.ACTION_SEND);
             intent.setType("text/plain");
             intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.setClipData(ClipData.newRawUri("", uri));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(intent, "Compartir volcado"));
+            startActivity(Intent.createChooser(intent, getString(R.string.compartir_volcado)));
         } catch (Exception e) {
-            Toast.makeText(this, "Error al compartir: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, getString(R.string.error_compartir, e.getMessage()), Toast.LENGTH_LONG).show();
         }
     }
+
+    // ------------------------------------------------------------------
+    // Render
+    // ------------------------------------------------------------------
 
     private void render(MainUiState ui) {
         if (ui == null) return;
 
         boolean inactivo = !ui.serviceActive;
-        aviso.setVisibility(inactivo ? View.VISIBLE : View.GONE);
-        tvServicio.setText(inactivo ? "Servicio desconectado" : "Servicio conectado");
-        tvServicio.setTextColor(inactivo ? 0xFFC0392B : 0xFF1E8E5A);
+        binding.aviso.setVisibility(inactivo ? View.VISIBLE : View.GONE);
+        binding.tvServicio.setText(inactivo ? R.string.servicio_desconectado : R.string.servicio_conectado);
+        binding.tvServicio.setTextColor(ContextCompat.getColor(
+                this, inactivo ? R.color.estado_error : R.color.estado_ok));
 
-        tvEstado.setText(TextUtils.isEmpty(ui.estado) ? "—" : ui.estado);
-        tvUltimo.setText(TextUtils.isEmpty(ui.ultimoEntrante) ? "—" : ui.ultimoEntrante);
+        binding.tvEstado.setText(TextUtils.isEmpty(ui.estado) ? "—" : ui.estado);
+        binding.tvUltimo.setText(TextUtils.isEmpty(ui.ultimoEntrante) ? "—" : ui.ultimoEntrante);
+
+        List<?> mensajes = ui.mensajes;
+        int total = mensajes == null ? 0 : mensajes.size();
+        boolean vacio = total == 0;
 
         chatAdapter.submitList(ui.mensajes);
-        boolean vacio = ui.mensajes == null || ui.mensajes.isEmpty();
-        tvChatVacio.setVisibility(vacio ? View.VISIBLE : View.GONE);
-        rvChat.setVisibility(vacio ? View.GONE : View.VISIBLE);
+        binding.tvChatVacio.setVisibility(vacio ? View.VISIBLE : View.GONE);
+        binding.rvChat.setVisibility(vacio ? View.GONE : View.VISIBLE);
+
+        // Baja al último mensaje solo cuando llegan nuevos.
+        if (total > ultimoTotalMensajes) {
+            final int ultimo = total - 1;
+            binding.rvChat.post(() -> {
+                if (binding != null) binding.rvChat.scrollToPosition(ultimo);
+            });
+        }
+        ultimoTotalMensajes = total;
     }
 
-    private void actualizarEstadoIa() {
-        boolean cf = !prefs.getString(SecurePrefs.K_CF_ACCOUNT, "").isEmpty()
-                && !prefs.getString(SecurePrefs.K_CF_TOKEN, "").isEmpty();
-        tvIaEstado.setText("Cloudflare: " + (cf ? "guardado ✓" : "falta"));
+    private void toast(@StringRes int mensaje) {
+        Toast.makeText(this, mensaje, Toast.LENGTH_SHORT).show();
     }
 }
