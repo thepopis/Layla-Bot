@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Añadir a res/values (o fusionar con strings.xml / colors.xml). -->
+<resources>
+
+    <!-- Colores (para modo oscuro, duplicar en res/values-night) -->
+    <color name="estado_error">#C0392B</color>
+    <color name="estado_ok">#1E8E5A</color>
+
+    <!-- Servicio -->
+    <string name="servicio_conectado">Servicio conectado</string>
+    <string name="servicio_desconectado">Servicio desconectado</string>
+
+    <!-- Interruptores -->
+    <string name="resp_auto_on">Respuesta automática ACTIVADA</string>
+    <string name="resp_auto_off">Respuesta automática apagada</string>
+    <string name="modo_espia_on">Modo espía ACTIVADO (bot no actúa)</string>
+    <string name="modo_espia_off">Modo espía apagado</string>
+
+    <!-- IA -->
+    <string name="falta_datos_cf">Pega primero el Account ID o el Token</string>
+    <string name="cuenta_invalida">El Account ID debe tener 32 caracteres hexadecimales</string>
+    <string name="guardado">Guardado</string>
+    <string name="guardado_marca">guardado ✓</string>
+    <string name="falta">falta</string>
+    <string name="cloudflare_estado">Cloudflare: %1$s</string>
+    <string name="ia_faltan_credenciales">Guarda primero Account ID y Token de Cloudflare</string>
+    <string name="ia_probando">Probando... (puede tardar si la conexión está lenta)</string>
+    <string name="ia_error">Error: %1$s</string>
+
+    <!-- Volcado / radar -->
+    <string name="volcado_vacio">Volcado vacío</string>
+    <string name="volcado_borrado">Volcado borrado</string>
+    <string name="volcado_titulo">Volcado (%1$d chars)</string>
+    <string name="radar_titulo">Radar del Bot</string>
+    <string name="radar_vacio">El radar está vacío.</string>
+    <string name="etiqueta_volcado">Layla dump</string>
+    <string name="etiqueta_logs">Logs Layla Bot</string>
+    <string name="compartir_volcado">Compartir volcado</string>
+    <string name="error_compartir">Error al compartir: %1$s</string>
+
+    <!-- Botones de diálogo -->
+    <string name="copiar_todo">Copiar todo</string>
+    <string name="cerrar">Cerrar</string>
+    <string name="limpiar">Limpiar</string>
+    <string name="compartir">Compartir</string>
+    <string name="copiado">Copiado</string>
+    <string name="limpiado">Limpiado</string>
+
+</resources>
